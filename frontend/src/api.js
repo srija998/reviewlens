@@ -1,0 +1,44 @@
+const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+async function request(path, options) {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`${res.status} ${res.statusText}: ${body}`);
+  }
+  return res.json();
+}
+
+export function getAggregates(period = "month") {
+  return request(`/aggregates?period=${period}`);
+}
+
+export function getFeedback({ limit = 50, offset = 0, category, sentiment } = {}) {
+  const params = new URLSearchParams({ limit, offset });
+  if (category) params.set("category", category);
+  if (sentiment) params.set("sentiment", sentiment);
+  return request(`/feedback?${params.toString()}`);
+}
+
+export function getSummary(periodStart, periodType = "month", force = false) {
+  const params = new URLSearchParams({ period_start: periodStart, period_type: periodType, force });
+  return request(`/summary?${params.toString()}`);
+}
+
+export function postChat(question, filters = {}) {
+  return request("/chat", { method: "POST", body: JSON.stringify({ question, ...filters }) });
+}
+
+export function postFeedback(reviewDescription, rating) {
+  return request("/feedback", {
+    method: "POST",
+    body: JSON.stringify({
+      review_date: new Date().toISOString(),
+      review_description: reviewDescription,
+      rating,
+    }),
+  });
+}
