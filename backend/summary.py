@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import datetime
+from typing import Optional
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -32,6 +33,13 @@ def _top_pain_category(period_df: pd.DataFrame, period_stats: dict) -> str:
     if period_stats["category_counts"]:
         return max(period_stats["category_counts"], key=period_stats["category_counts"].get)
     return "Other"
+
+
+def _top_positive_category(period_df: pd.DataFrame) -> Optional[str]:
+    positive = period_df[period_df["sentiment"] == "positive"]
+    if not positive.empty:
+        return positive["primary_category"].value_counts().idxmax()
+    return None
 
 
 def _pick_quotes(period_df: pd.DataFrame, pain_category: str) -> list[dict]:
@@ -81,7 +89,12 @@ def generate_period_summary(period_start: datetime, period_type: str = "month", 
     pain_category = _top_pain_category(period_df, period_stats)
     quotes = _pick_quotes(period_df, pain_category)
 
-    prompt_payload = {"stats": period_stats, "top_pain_category_guess": pain_category, "quotes": quotes}
+    prompt_payload = {
+        "stats": period_stats,
+        "top_pain_category_guess": pain_category,
+        "top_positive_category_guess": _top_positive_category(period_df),
+        "quotes": quotes,
+    }
     response = get_client().chat.completions.create(
         model=MODEL_USED,
         messages=[
