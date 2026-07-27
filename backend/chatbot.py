@@ -152,7 +152,10 @@ def answer_semantic(question: str, route: RouterOutput) -> tuple[str, list[dict]
     if not hits:
         return "I couldn't find any reviews matching that.", []
 
-    context = "\n".join(f"[{h['feedback_id']}] ({h['sentiment']}, {h['primary_category']}) {h['review_text']}" for h in hits)
+    context = "\n".join(
+        f"[{h['feedback_id']}] ({h['review_date'].strftime('%Y-%m-%d')}, {h['sentiment']}, {h['primary_category']}) {h['review_text']}"
+        for h in hits
+    )
     response = get_client().chat.completions.create(
         model=MODEL_USED,
         messages=[
@@ -172,6 +175,12 @@ def answer_semantic(question: str, route: RouterOutput) -> tuple[str, list[dict]
 
 def ask(question: str, category: Optional[str] = None, date_from=None, date_to=None) -> dict:
     route = route_question(question)
+    if route.route == "UNSUPPORTED":
+        return {
+            "route": "UNSUPPORTED",
+            "answer": "I can only answer questions about existing feedback -- I can't add, edit, or delete data.",
+            "sources": [],
+        }
     if category and not route.category:
         route.category = category
     if date_from and not route.date_from:

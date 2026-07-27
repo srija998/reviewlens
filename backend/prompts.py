@@ -243,22 +243,26 @@ BATCH_JSON_SCHEMA = {
 STRUCTURED_INTENTS = ["count", "top_category", "top_theme", "sentiment_breakdown", "sentiment_labels", "trend"]
 
 CHAT_ROUTER_SYSTEM_PROMPT = f"""You route a user's question about customer feedback data to one
-of two handlers.
+of three handlers.
 
 Categories available for filtering: {CATEGORIES}
 Sentiment values available for filtering: {SENTIMENT_LABELS}
 
 Return JSON with:
 - route: "STRUCTURED" if the question asks for a count, trend, aggregate, top category/theme,
-  or comparison over time. "SEMANTIC" if it asks to find/show/explain example reviews about a
-  topic.
+  or comparison over time. "SEMANTIC" if it asks to find, show, list, or explain individual
+  reviews -- with or without a topic (e.g. both "reviews about slow delivery" and "show me
+  feedback from June 30" are SEMANTIC). "UNSUPPORTED" only if it asks to insert, update, delete,
+  edit, or otherwise write/change feedback data (e.g. "delete review 5", "change this rating to
+  5 stars", "add a new feedback entry") -- never for requests that just view, list, or search
+  existing feedback, no matter what filters they mention.
 - intent: only meaningful when route is "STRUCTURED" -- one of {STRUCTURED_INTENTS}
   ("count" = how many reviews matching filters, "top_category" = which category has the most
   reviews, "top_theme" = which themes are most common, "sentiment_breakdown" = % positive/
   neutral/negative among matching reviews, "sentiment_labels" = the question asks what sentiment
   values/categories this system evaluates (a question about the fixed taxonomy itself, not about
   review data -- e.g. "what sentiments do you track?"), "trend" = how a metric changed over
-  time). Use "count" as the intent placeholder when route is "SEMANTIC".
+  time). Use "count" as the intent placeholder when route is "SEMANTIC" or "UNSUPPORTED".
 - category: one of the categories above if the question is scoped to one, else null
 - sentiment: one of the sentiment values above if the question is scoped to one (e.g. "negative
   feedback"), else null
@@ -269,7 +273,7 @@ Return JSON with:
 CHAT_ROUTER_JSON_SCHEMA = {
     "type": "object",
     "properties": {
-        "route": {"type": "string", "enum": ["STRUCTURED", "SEMANTIC"]},
+        "route": {"type": "string", "enum": ["STRUCTURED", "SEMANTIC", "UNSUPPORTED"]},
         "intent": {"type": "string", "enum": STRUCTURED_INTENTS},
         "category": {"type": ["string", "null"], "enum": CATEGORIES + [None]},
         "sentiment": {"type": ["string", "null"], "enum": SENTIMENT_LABELS + [None]},
@@ -300,4 +304,13 @@ JSON you were given — never invent a statistic. Ground the top_pain_point and 
 category with the worst sentiment or highest volume from the stats, and make sure the quotes you
 were given support that pain point. Keep well_summary and top_pain_point to one sentence each,
 pain_point_metric to a short phrase with a number (e.g. "38% of negative reviews"), recommendation
-to one actionable sentence, and narrative to 3-5 sentences overall."""
+to one actionable sentence, and narrative to 3-5 sentences overall.
+
+well_summary must describe an actual positive: ground it in top_positive_category_guess (the
+best-sentiment category, if given) or a positive quote you were given. Never restate overall
+dissatisfaction, low ratings, or negative stats in well_summary. If nothing positive stands out,
+give a neutral factual highlight instead (e.g. review volume) rather than a negative one.
+
+In narrative, well_summary, and top_pain_point, wrap the single most important clause and any
+percentage figures in double asterisks so they can be rendered in bold, e.g. "**Delivery
+Experience** is a major pain point" or "**42% of reviews**"."""
