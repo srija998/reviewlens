@@ -33,8 +33,8 @@ export function getSummary(periodStart, periodType = "month", force = false) {
   return request(`/summary?${params.toString()}`);
 }
 
-export function postChat(question, filters = {}) {
-  return request("/chat", { method: "POST", body: JSON.stringify({ question, ...filters }) });
+export function postChat(question, filters = {}, history = []) {
+  return request("/chat", { method: "POST", body: JSON.stringify({ question, history, ...filters }) });
 }
 
 export function postFeedback(reviewDescription, rating) {

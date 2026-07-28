@@ -1,6 +1,7 @@
 """Routes a question -> parametrized Postgres aggregate query OR pgvector semantic search + LLM answer."""
 import json
 import os
+import re
 from datetime import date
 from typing import Optional
 
@@ -11,8 +12,7 @@ from pydantic import BaseModel, ValidationError
 
 import db
 from aggregator import _rows_to_df, canonicalize_themes
-from prompts import CHAT_ROUTER_JSON_SCHEMA, CHAT_ROUTER_SYSTEM_PROMPT
-from taxonomy import SENTIMENT_LABELS
+from prompts import CHAT_ROUTER_JSON_SCHEMA, CHAT_ROUTER_SYSTEM_PROMPT, GLOSSARY_BLOCK
 from vector_store import search_similar
 
 load_dotenv()
@@ -36,23 +36,38 @@ class RouterOutput(BaseModel):
     sentiment: Optional[str] = None
     date_from: Optional[str] = None
     date_to: Optional[str] = None
+    refers_to_previous: bool = False
 
 
-def route_question(question: str) -> RouterOutput:
+def route_question(question: str, history: Optional[list] = None) -> RouterOutput:
     system_prompt = CHAT_ROUTER_SYSTEM_PROMPT.replace("{today}", date.today().isoformat())
+    messages = [{"role": "system", "content": system_prompt}, *(history or []), {"role": "user", "content": question}]
     try:
         response = get_client().chat.completions.create(
             model=MODEL_USED,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": question},
-            ],
+            messages=messages,
             response_format={"type": "json_schema", "json_schema": {"name": "chat_router", "schema": CHAT_ROUTER_JSON_SCHEMA, "strict": True}},
         )
         payload = json.loads(response.choices[0].message.content)
         return RouterOutput(**payload)
     except (ValidationError, json.JSONDecodeError, KeyError):
         return RouterOutput(route="SEMANTIC", intent="count", category=None, date_from=None, date_to=None)
+
+
+def _cited_ids_from_history(history: list) -> list[int]:
+    """Feedback IDs the most recent assistant turn cited as [id], for resolving follow-ups."""
+    for turn in reversed(history or []):
+        if turn.get("role") == "assistant":
+            return [int(m) for m in re.findall(r"\[(\d+)\]", turn.get("content", ""))]
+    return []
+
+
+def _context_from_history(history: list) -> Optional[dict]:
+    """The filter (category/sentiment/date range) behind the most recent STRUCTURED answer."""
+    for turn in reversed(history or []):
+        if turn.get("role") == "assistant":
+            return turn.get("context")
+    return None
 
 
 def _filtered_df(category: Optional[str], sentiment: Optional[str], date_from: Optional[str], date_to: Optional[str]) -> pd.DataFrame:
@@ -98,8 +113,7 @@ def _as_sources(df: pd.DataFrame) -> list[dict]:
 
 def answer_structured(route: RouterOutput, question: str) -> tuple[str, list[dict]]:
     if route.intent == "sentiment_labels":
-        fact = "This project evaluates three sentiment categories: " + ", ".join(SENTIMENT_LABELS) + "."
-        return _phrase_naturally(fact, question), []
+        return _phrase_naturally(GLOSSARY_BLOCK, question), []
 
     df = _filtered_df(route.category, route.sentiment, route.date_from, route.date_to)
     if df.empty:
@@ -173,8 +187,61 @@ def answer_semantic(question: str, route: RouterOutput) -> tuple[str, list[dict]
     return answer, sources
 
 
-def ask(question: str, category: Optional[str] = None, date_from=None, date_to=None) -> dict:
-    route = route_question(question)
+def answer_follow_up(feedback_ids: list[int], question: str, history: list) -> tuple[str, list[dict]]:
+    """Answers a "these/those" follow-up using the exact feedback rows cited earlier, not a new search."""
+    with db.get_conn() as conn:
+        rows = [db.fetch_feedback_by_id(conn, fid) for fid in feedback_ids]
+    rows = [r for r in rows if r and r[0] is not None]
+    if not rows:
+        return "I couldn't find those reviews anymore.", []
+
+    context = "\n".join(
+        f"[{r[0]}] rating={r[3]}, category={r[4]}, sentiment={r[6]}, urgency={r[8]}: {r[2]}" for r in rows
+    )
+    response = get_client().chat.completions.create(
+        model=MODEL_USED,
+        messages=[
+            {
+                "role": "system",
+                "content": "Answer the user's follow-up question using ONLY the numbered reviews "
+                "below -- these are the specific reviews already discussed earlier in this "
+                "conversation. Cite feedback IDs in square brackets like [12].",
+            },
+            *history,
+            {"role": "user", "content": f"Reviews:\n{context}\n\nQuestion: {question}"},
+        ],
+    )
+    answer = response.choices[0].message.content
+    cited = {int(m) for m in re.findall(r"\[(\d+)\]", answer)}
+    sources = [{"feedback_id": r[0], "snippet": r[2][:160]} for r in rows if r[0] in cited]
+    return answer, sources
+
+
+def answer_from_context(context: dict, question: str) -> tuple[str, list[dict]]:
+    """Answers a follow-up by re-filtering to the same reviews a prior STRUCTURED answer used."""
+    df = _filtered_df(context.get("category"), context.get("sentiment"), context.get("date_from"), context.get("date_to"))
+    if df.empty:
+        return _phrase_naturally("count is 0", question), []
+
+    urgency_counts = df["urgency"].value_counts().to_dict()
+    all_themes = [t for themes in df["themes"] for t in (themes or [])]
+    theme_map = canonicalize_themes(all_themes)
+    from collections import Counter
+
+    top_themes = Counter(theme_map.get(t, t) for t in all_themes).most_common(5)
+
+    fact = (
+        f"{len(df)} reviews match the same filters as the previous answer; "
+        f"urgency breakdown: {urgency_counts}; "
+        f"top themes: {', '.join(f'{t} ({n})' for t, n in top_themes) or 'none'}"
+    )
+    sources = _as_sources(df) if len(df) <= 5 else []
+    return _phrase_naturally(fact, question), sources
+
+
+def ask(question: str, category: Optional[str] = None, date_from=None, date_to=None, history: Optional[list] = None) -> dict:
+    history = (history or [])[-8:]
+    route = route_question(question, history)
     if route.route == "UNSUPPORTED":
         return {
             "route": "UNSUPPORTED",
@@ -188,9 +255,33 @@ def ask(question: str, category: Optional[str] = None, date_from=None, date_to=N
     if date_to and not route.date_to:
         route.date_to = str(date_to)
 
+    if route.refers_to_previous:
+        cited_ids = _cited_ids_from_history(history)
+        if cited_ids:
+            answer, sources = answer_follow_up(cited_ids, question, history)
+            return {"route": "FOLLOW_UP", "answer": answer, "sources": sources}
+
+        prior_context = _context_from_history(history)
+        if prior_context:
+            answer, sources = answer_from_context(prior_context, question)
+            return {"route": "FOLLOW_UP", "answer": answer, "sources": sources, "context": prior_context}
+
+        # Nothing to point back to (e.g. no prior answer at all) -- say so plainly rather than
+        # silently running an unrelated fresh query.
+        return {
+            "route": "FOLLOW_UP",
+            "answer": "I don't have specific reviews from earlier in this conversation to point "
+            "to here -- could you tell me more precisely which feedback you mean (a category, "
+            "date range, or feedback ID)?",
+            "sources": [],
+        }
+
     if route.route == "STRUCTURED":
         answer, sources = answer_structured(route, question)
-        return {"route": "STRUCTURED", "answer": answer, "sources": sources}
+        context = None if route.intent == "sentiment_labels" else {
+            "category": route.category, "sentiment": route.sentiment, "date_from": route.date_from, "date_to": route.date_to
+        }
+        return {"route": "STRUCTURED", "answer": answer, "sources": sources, "context": context}
 
     answer, sources = answer_semantic(question, route)
     return {"route": "SEMANTIC", "answer": answer, "sources": sources}

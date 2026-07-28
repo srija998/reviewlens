@@ -242,6 +242,25 @@ BATCH_JSON_SCHEMA = {
 
 STRUCTURED_INTENTS = ["count", "top_category", "top_theme", "sentiment_breakdown", "sentiment_labels", "trend"]
 
+GLOSSARY = {
+    "sentiment": "Whether a review's tone is positive, neutral, or negative, judged by the AI "
+    "from the review text (not the star rating).",
+    "category": "The topic a review is about -- a fixed list of 10 topics like Delivery "
+    "Experience or Pricing & Charges.",
+    "urgency": "How urgently a review needs attention: low, medium, or high -- high means churn "
+    "risk, a safety issue, fraud/theft, or significant money loss.",
+    "needs_review": "Marks a review whose AI classification failed validation, so a human should "
+    "double-check it.",
+    "sentiment/rating agreement": "The percentage of reviews where the AI's text-based sentiment "
+    "matches what the star rating alone would suggest (4-5 stars = positive, 3 = neutral, 1-2 = "
+    "negative). It's a monitoring signal for sarcasm or mixed-sentiment reviews, not an accuracy "
+    "score.",
+    "negative/positive category": "There's no such thing -- sentiment (positive/neutral/negative) "
+    "and category (the 10 topic buckets) are tracked independently of each other.",
+}
+
+GLOSSARY_BLOCK = "\n".join(f"- {k}: {v}" for k, v in GLOSSARY.items())
+
 CHAT_ROUTER_SYSTEM_PROMPT = f"""You route a user's question about customer feedback data to one
 of three handlers.
 
@@ -259,15 +278,24 @@ Return JSON with:
 - intent: only meaningful when route is "STRUCTURED" -- one of {STRUCTURED_INTENTS}
   ("count" = how many reviews matching filters, "top_category" = which category has the most
   reviews, "top_theme" = which themes are most common, "sentiment_breakdown" = % positive/
-  neutral/negative among matching reviews, "sentiment_labels" = the question asks what sentiment
-  values/categories this system evaluates (a question about the fixed taxonomy itself, not about
-  review data -- e.g. "what sentiments do you track?"), "trend" = how a metric changed over
+  neutral/negative among matching reviews, "sentiment_labels" = the question asks what a system
+  concept/term/metric means -- sentiment values, categories, urgency levels, needs_review, or a
+  dashboard metric like "sentiment/rating agreement" -- rather than asking about actual review
+  data (a question about how this system or dashboard works, not about the reviews themselves,
+  e.g. "what sentiments do you track?", "what is sentiment/rating agreement?", "what are the
+  negative categories?"). "trend" = how a metric changed over
   time). Use "count" as the intent placeholder when route is "SEMANTIC" or "UNSUPPORTED".
 - category: one of the categories above if the question is scoped to one, else null
 - sentiment: one of the sentiment values above if the question is scoped to one (e.g. "negative
   feedback"), else null
 - date_from / date_to: ISO dates if the question mentions a time scope (e.g. "this month",
   "last week"), else null. Assume "today" is {{today}}.
+- refers_to_previous: true if this question refers back to specific feedback items already
+  discussed earlier in this conversation (e.g. "these", "those", "that one", "the second one",
+  "in these feedbacks") rather than describing new search/filter criteria of its own. When the
+  conversation history shows this is that kind of follow-up, set this true and route as
+  "SEMANTIC" -- never "UNSUPPORTED". False when there is no such history or the question stands
+  on its own.
 """
 
 CHAT_ROUTER_JSON_SCHEMA = {
@@ -279,8 +307,9 @@ CHAT_ROUTER_JSON_SCHEMA = {
         "sentiment": {"type": ["string", "null"], "enum": SENTIMENT_LABELS + [None]},
         "date_from": {"type": ["string", "null"]},
         "date_to": {"type": ["string", "null"]},
+        "refers_to_previous": {"type": "boolean"},
     },
-    "required": ["route", "intent", "category", "sentiment", "date_from", "date_to"],
+    "required": ["route", "intent", "category", "sentiment", "date_from", "date_to", "refers_to_previous"],
     "additionalProperties": False,
 }
 

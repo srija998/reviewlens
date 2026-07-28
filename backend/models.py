@@ -70,11 +70,18 @@ class WeeklySummaryOut(BaseModel):
     stats: dict
 
 
+class ChatTurn(BaseModel):
+    role: str
+    content: str
+    context: Optional[dict] = None
+
+
 class ChatRequest(BaseModel):
     question: str
     category: Optional[str] = None
     date_from: Optional[datetime] = None
     date_to: Optional[datetime] = None
+    history: list[ChatTurn] = Field(default_factory=list)
 
 
 class ChatSource(BaseModel):
@@ -86,3 +93,4 @@ class ChatResponse(BaseModel):
     route: str
     answer: str
     sources: list[ChatSource] = Field(default_factory=list)
+    context: Optional[dict] = None

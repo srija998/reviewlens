@@ -10,12 +10,13 @@ export default function ChatWidget() {
     e.preventDefault();
     if (!question.trim()) return;
     const q = question;
+    const history = messages.slice(-8).map((m) => ({ role: m.role, content: m.text, context: m.context }));
     setMessages((m) => [...m, { role: "user", text: q }]);
     setQuestion("");
     setLoading(true);
     try {
-      const res = await postChat(q);
-      setMessages((m) => [...m, { role: "assistant", text: res.answer, sources: res.sources }]);
+      const res = await postChat(q, {}, history);
+      setMessages((m) => [...m, { role: "assistant", text: res.answer, sources: res.sources, context: res.context }]);
     } catch (err) {
       setMessages((m) => [...m, { role: "assistant", text: `Error: ${err.message}` }]);
     } finally {
