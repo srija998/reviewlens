@@ -71,8 +71,13 @@ def validate_sql(sql: str) -> str:
 
 
 def _jsonable(value):
-    if isinstance(value, (datetime, date)):
-        return value.isoformat(sep=" ", timespec="minutes") if isinstance(value, datetime) else value.isoformat()
+    if isinstance(value, datetime):
+        # date_trunc results land on midnight; the "00:00" is noise in a header or chart label.
+        if (value.hour, value.minute, value.second, value.microsecond) == (0, 0, 0, 0):
+            return value.date().isoformat()
+        return value.isoformat(sep=" ", timespec="minutes")
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, Decimal):
         return float(value)
     if isinstance(value, (list, tuple)):

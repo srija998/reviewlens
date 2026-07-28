@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { postChat } from "../api";
+import ChatChart from "./ChatChart";
 
 function ResultTable({ table }) {
   if (!table?.columns?.length) return null;
@@ -46,7 +47,7 @@ export default function ChatWidget() {
       const res = await postChat(q, history);
       setMessages((m) => [
         ...m,
-        { role: "assistant", text: res.answer, sources: res.sources, table: res.table, sql: res.sql },
+        { role: "assistant", text: res.answer, sources: res.sources, table: res.table, sql: res.sql, chart: res.chart },
       ]);
     } catch (err) {
       setMessages((m) => [...m, { role: "assistant", text: `Error: ${err.message}` }]);
@@ -67,6 +68,7 @@ export default function ChatWidget() {
         {messages.map((m, i) => (
           <div key={i} className={`chat-widget__message chat-widget__message--${m.role}`}>
             <div>{m.text}</div>
+            <ChatChart chart={m.chart} />
             <ResultTable table={m.table} />
             {m.sources?.length > 0 && (
               <ul className="chat-widget__sources">

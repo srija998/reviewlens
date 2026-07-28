@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
+import chart_spec
 import sql_agent
 from prompts import (
     CHAT_NARRATIVE_SYSTEM_PROMPT,
@@ -35,6 +36,7 @@ def get_client() -> OpenAI:
 class Plan(BaseModel):
     route: str
     sql: Optional[str] = None
+    chart: bool = False
 
 
 def plan_question(question: str, history: list) -> Plan:
@@ -84,7 +86,7 @@ def _narrate(question: str, table: dict) -> str:
     return response.choices[0].message.content
 
 
-def answer_sql(question: str, sql: str) -> dict:
+def answer_sql(question: str, sql: str, chart_requested: bool = False) -> dict:
     try:
         table = sql_agent.run_query(sql)
     except sql_agent.UnsafeSQL as exc:
@@ -103,6 +105,7 @@ def answer_sql(question: str, sql: str) -> dict:
         "answer": _narrate(question, table),
         "table": table,
         "sql": table["sql"],
+        "chart": chart_spec.build(table, chart_requested),
     }
 
 
@@ -163,5 +166,5 @@ def ask(question: str, history: Optional[list] = None) -> dict:
     if plan.route == "GLOSSARY":
         return answer_glossary(question)
     if plan.route == "SQL" and plan.sql:
-        return answer_sql(question, plan.sql)
+        return answer_sql(question, plan.sql, chart_requested=plan.chart)
     return answer_semantic(question)

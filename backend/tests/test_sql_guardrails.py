@@ -118,3 +118,11 @@ def test_run_query_returns_columns_and_rows():
     result = sql_agent.run_query("SELECT 1 AS one, 'x' AS letter")
     assert result["columns"] == ["one", "letter"]
     assert result["rows"] == [[1, "x"]]
+
+
+def test_midnight_timestamps_render_as_plain_dates():
+    """date_trunc('week', ...) rows shouldn't carry a noisy "00:00" into labels."""
+    from datetime import datetime as dt
+
+    assert sql_agent._jsonable(dt(2026, 6, 1, 0, 0)) == "2026-06-01"
+    assert sql_agent._jsonable(dt(2026, 6, 1, 14, 32)) == "2026-06-01 14:32"
