@@ -73,6 +73,23 @@ def get_conn():
         conn.close()
 
 
+@contextmanager
+def get_readonly_conn(statement_timeout: str = "5s"):
+    """Connection that PostgreSQL itself refuses writes on.
+
+    This is the hard guardrail behind the chat SQL feature: even if a write slipped past
+    sql_agent's validation, the server rejects it ("cannot execute INSERT in a read-only
+    transaction"). statement_timeout caps runaway queries.
+    """
+    conn = psycopg.connect(DATABASE_URL, autocommit=True)
+    try:
+        conn.execute("SET default_transaction_read_only = on")
+        conn.execute(f"SET statement_timeout = '{statement_timeout}'")
+        yield conn
+    finally:
+        conn.close()
+
+
 def init_db() -> None:
     with psycopg.connect(DATABASE_URL, autocommit=True) as conn:
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")

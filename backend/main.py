@@ -102,5 +102,4 @@ def summary(period_start: datetime, period_type: str = Query("month", pattern="^
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     history = [t.model_dump() for t in request.history]
-    result = chatbot.ask(request.question, category=request.category, date_from=request.date_from, date_to=request.date_to, history=history)
-    return result
+    return chatbot.ask(request.question, history=history)

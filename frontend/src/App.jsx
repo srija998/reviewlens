@@ -9,6 +9,7 @@ import MetricCard from "./components/MetricCard";
 import PeriodFilter from "./components/PeriodFilter";
 import SentimentChart from "./components/SentimentChart";
 import ThemeList from "./components/ThemeList";
+import WeeklyComparisonChart from "./components/WeeklyComparisonChart";
 import WeeklySummary from "./components/WeeklySummary";
 import RoleSelect from "./components/RoleSelect";
 import SubmitFeedback from "./components/SubmitFeedback";
@@ -336,6 +337,11 @@ export default function App() {
                         sentimentCounts={aggregates?.overall_sentiment_counts}
                       />
                     </div>
+                  </section>
+
+                  <section className="panel">
+                    <h2>Week over Week</h2>
+                    <WeeklyComparisonChart weekPeriods={weekPeriods} />
                   </section>
 
                   <section className="panel">

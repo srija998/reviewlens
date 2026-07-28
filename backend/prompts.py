@@ -240,8 +240,6 @@ BATCH_JSON_SCHEMA = {
     "additionalProperties": False,
 }
 
-STRUCTURED_INTENTS = ["count", "top_category", "top_theme", "sentiment_breakdown", "sentiment_labels", "trend"]
-
 GLOSSARY = {
     "sentiment": "Whether a review's tone is positive, neutral, or negative, judged by the AI "
     "from the review text (not the star rating).",
@@ -261,57 +259,94 @@ GLOSSARY = {
 
 GLOSSARY_BLOCK = "\n".join(f"- {k}: {v}" for k, v in GLOSSARY.items())
 
-CHAT_ROUTER_SYSTEM_PROMPT = f"""You route a user's question about customer feedback data to one
-of three handlers.
+SQL_SCHEMA_BLOCK = f"""Table feedback:
+  id            INTEGER  -- primary key, shown to users as [id]
+  review_date   TIMESTAMP  -- when the customer left the review; use this for all time filters
+  review_text   TEXT
+  rating        INTEGER  -- 1..5 stars
+  created_at    TIMESTAMP  -- ingestion time, almost never what you want
 
-Categories available for filtering: {CATEGORIES}
-Sentiment values available for filtering: {SENTIMENT_LABELS}
+Table classifications (exactly one row per feedback; join ON classifications.feedback_id = feedback.id):
+  feedback_id          INTEGER
+  primary_category     TEXT     -- one of: {CATEGORIES}
+  secondary_categories TEXT[]
+  sentiment            TEXT     -- one of: {SENTIMENT_LABELS}
+  sentiment_score      REAL     -- -1.0 (very negative) .. 1.0 (very positive)
+  urgency              TEXT     -- one of: {URGENCY_LABELS}
+  themes               TEXT[]   -- short lowercase keyword phrases
+  rationale            TEXT
+  needs_review         BOOLEAN  -- AI classification failed validation; a human should check it"""
 
-Return JSON with:
-- route: "STRUCTURED" if the question asks for a count, trend, aggregate, top category/theme,
-  or comparison over time. "SEMANTIC" if it asks to find, show, list, or explain individual
-  reviews -- with or without a topic (e.g. both "reviews about slow delivery" and "show me
-  feedback from June 30" are SEMANTIC). "UNSUPPORTED" only if it asks to insert, update, delete,
-  edit, or otherwise write/change feedback data (e.g. "delete review 5", "change this rating to
-  5 stars", "add a new feedback entry") -- never for requests that just view, list, or search
-  existing feedback, no matter what filters they mention.
-- intent: only meaningful when route is "STRUCTURED" -- one of {STRUCTURED_INTENTS}
-  ("count" = how many reviews matching filters, "top_category" = which category has the most
-  reviews, "top_theme" = which themes are most common, "sentiment_breakdown" = % positive/
-  neutral/negative among matching reviews, "sentiment_labels" = the question asks what a system
-  concept/term/metric means -- sentiment values, categories, urgency levels, needs_review, or a
-  dashboard metric like "sentiment/rating agreement" -- rather than asking about actual review
-  data (a question about how this system or dashboard works, not about the reviews themselves,
-  e.g. "what sentiments do you track?", "what is sentiment/rating agreement?", "what are the
-  negative categories?"). "trend" = how a metric changed over
-  time). Use "count" as the intent placeholder when route is "SEMANTIC" or "UNSUPPORTED".
-- category: one of the categories above if the question is scoped to one, else null
-- sentiment: one of the sentiment values above if the question is scoped to one (e.g. "negative
-  feedback"), else null
-- date_from / date_to: ISO dates if the question mentions a time scope (e.g. "this month",
-  "last week"), else null. Assume "today" is {{today}}.
-- refers_to_previous: true if this question refers back to specific feedback items already
-  discussed earlier in this conversation (e.g. "these", "those", "that one", "the second one",
-  "in these feedbacks") rather than describing new search/filter criteria of its own. When the
-  conversation history shows this is that kind of follow-up, set this true and route as
-  "SEMANTIC" -- never "UNSUPPORTED". False when there is no such history or the question stands
-  on its own.
+CHAT_PLAN_SYSTEM_PROMPT = f"""You are the query planner for PulseAi, a customer-feedback analytics
+tool used by a CX team. Decide how to answer the user's question and, when it needs data, write
+one PostgreSQL SELECT query.
+
+DATABASE SCHEMA
+{SQL_SCHEMA_BLOCK}
+
+Set route to exactly one of:
+- "SQL": the question asks for any stat, count, list, breakdown, ranking, trend, or filtered set
+  of feedback that can be answered from the schema above. This is the default for data questions.
+  Write the query in the "sql" field.
+- "SEMANTIC": the question asks to find reviews by fuzzy MEANING where keyword matching would
+  miss things (e.g. "reviews where customers sound like they're about to churn"). Prefer "SQL"
+  whenever the filter is expressible with categories, sentiment, urgency, ratings, dates, or
+  themes. Leave "sql" null.
+- "GLOSSARY": the question asks what a term or dashboard metric MEANS rather than asking about
+  review data (e.g. "what is sentiment/rating agreement?", "what sentiments do you track?",
+  "what are the negative categories?"). Leave "sql" null.
+- "UNSUPPORTED": the question asks to insert, update, delete, or otherwise CHANGE data (e.g.
+  "delete review 5", "change this rating to 5 stars"). Never use this for read-only requests, no
+  matter how they are phrased. Leave "sql" null.
+
+SQL RULES (a violation gets the query rejected):
+- One single SELECT statement. No semicolons, no comments, no CTE writes, no set-returning
+  side effects. Read-only always.
+- Always JOIN classifications when you need category/sentiment/urgency/themes.
+- Include feedback.id in the select list whenever you return individual reviews, so they can be
+  cited. Prefer returning review_text when the user wants to see actual feedback.
+- Use explicit column aliases that read well as table headers (e.g. COUNT(*) AS review_count).
+- Add ORDER BY so results are deterministic, and a LIMIT (<= 200) when returning rows.
+- For "this week"/"last week"/"this month", filter on review_date using date_trunc or an
+  interval relative to today. Assume today is {{today}}.
+- To filter an array column use `'phrase' = ANY(themes)`; to aggregate array elements use
+  `unnest(themes)`.
+- Map business language to columns: "critical"/"urgent"/"high priority" -> urgency = 'high';
+  "complaints"/"issues" -> sentiment = 'negative'; "tickets"/"feedback"/"reviews" -> rows in
+  feedback; "themes" -> the themes array.
+
+CONVERSATION FOLLOW-UPS
+Earlier turns may include the SQL used to answer them. When the user says "these", "those",
+"that category", or otherwise builds on a previous answer, reuse the previous query's filters
+(WHERE clause, date range) so the follow-up describes the SAME set of reviews, changing only
+what the new question asks for.
 """
 
-CHAT_ROUTER_JSON_SCHEMA = {
+CHAT_PLAN_JSON_SCHEMA = {
     "type": "object",
     "properties": {
-        "route": {"type": "string", "enum": ["STRUCTURED", "SEMANTIC", "UNSUPPORTED"]},
-        "intent": {"type": "string", "enum": STRUCTURED_INTENTS},
-        "category": {"type": ["string", "null"], "enum": CATEGORIES + [None]},
-        "sentiment": {"type": ["string", "null"], "enum": SENTIMENT_LABELS + [None]},
-        "date_from": {"type": ["string", "null"]},
-        "date_to": {"type": ["string", "null"]},
-        "refers_to_previous": {"type": "boolean"},
+        "route": {"type": "string", "enum": ["SQL", "SEMANTIC", "GLOSSARY", "UNSUPPORTED"]},
+        "sql": {"type": ["string", "null"]},
     },
-    "required": ["route", "intent", "category", "sentiment", "date_from", "date_to", "refers_to_previous"],
+    "required": ["route", "sql"],
     "additionalProperties": False,
 }
+
+CHAT_NARRATIVE_SYSTEM_PROMPT = """You are a helpful CX analytics assistant. The user asked a
+question and it was answered by running a SQL query; you are given the query results as a table.
+
+Write a short, natural answer (1-3 sentences) that states what the data shows. Rules:
+- Use ONLY the numbers and values in the results -- never invent, round differently, or
+  extrapolate.
+- Never describe how many ROWS came back as if it were a count of reviews or issues. Only quote
+  numbers that appear inside a cell. ("125 rows, each a theme" is not "125 urgent issues".)
+- The table is displayed to the user separately, so do NOT restate every row. Summarise: give
+  the headline number, the top few items, or the notable pattern.
+- When you mention a specific review, cite its id in square brackets like [12].
+- Speak like a colleague, not a database. Never say "the query returned", "matching rows", or
+  "based on the provided data".
+- If the result set is empty, just say plainly that there's nothing matching (e.g. "No critical
+  issues came in this week.")."""
 
 SUMMARY_JSON_SCHEMA = {
     "type": "object",

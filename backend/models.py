@@ -1,7 +1,7 @@
 """Pydantic schemas for feedback rows, LLM classification output, and API payloads."""
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -73,14 +73,11 @@ class WeeklySummaryOut(BaseModel):
 class ChatTurn(BaseModel):
     role: str
     content: str
-    context: Optional[dict] = None
+    sql: Optional[str] = None
 
 
 class ChatRequest(BaseModel):
     question: str
-    category: Optional[str] = None
-    date_from: Optional[datetime] = None
-    date_to: Optional[datetime] = None
     history: list[ChatTurn] = Field(default_factory=list)
 
 
@@ -89,8 +86,14 @@ class ChatSource(BaseModel):
     snippet: str
 
 
+class ChatTable(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
+
+
 class ChatResponse(BaseModel):
     route: str
     answer: str
     sources: list[ChatSource] = Field(default_factory=list)
-    context: Optional[dict] = None
+    table: Optional[ChatTable] = None
+    sql: Optional[str] = None
