@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 import { getAggregates, getSummary } from "./api";
+import { dayRange, monthRange, periodMonth, weekRange, yearRange } from "./dateUtils";
 import CategoryChart from "./components/CategoryChart";
 import ChatWidget from "./components/ChatWidget";
 import FeedbackTable from "./components/FeedbackTable";
 import MetricCard from "./components/MetricCard";
+import PeriodFilter from "./components/PeriodFilter";
 import SentimentChart from "./components/SentimentChart";
 import ThemeList from "./components/ThemeList";
 import WeeklySummary from "./components/WeeklySummary";
@@ -22,14 +24,23 @@ export default function App() {
   const [weekSummaryError, setWeekSummaryError] = useState(null);
   const [cxPage, setCxPage] = useState("dashboard");
 
+  // Dashboard drill-down filter: all | day | week | month | year.
+  const [periodType, setPeriodType] = useState("all");
+  const [years, setYears] = useState([]);
+  const [months, setMonths] = useState([]);
+  const [weeks, setWeeks] = useState([]);
+  const [days, setDays] = useState([]);
+  const [filterYear, setFilterYear] = useState(null);
+  const [filterMonth, setFilterMonth] = useState(null);
+  const [filterWeek, setFilterWeek] = useState(null);
+  const [filterDay, setFilterDay] = useState(null);
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+
   // Pulled out into its own function (instead of only living inside
   // useEffect) so we can call it again after a customer submits feedback,
   // and the dashboard numbers pick up the new submission.
   function loadAggregates() {
-    getAggregates("month")
-      .then(setAggregates)
-      .catch((err) => setAggError(err.message));
-
     getAggregates("week")
       .then((data) => {
         const periods = data.periods || [];
@@ -37,6 +48,18 @@ export default function App() {
         if (periods.length) setSelectedWeek(periods[periods.length - 1].period_start);
       })
       .catch((err) => setAggError(err.message));
+
+    getAggregates("year")
+      .then((data) => setYears(data.periods || []))
+      .catch((err) => setAggError(err.message));
+
+    setPeriodType("all");
+    setFilterYear(null);
+    setFilterMonth(null);
+    setFilterWeek(null);
+    setFilterDay(null);
+    setCustomFrom("");
+    setCustomTo("");
   }
 
   useEffect(() => {
@@ -52,6 +75,133 @@ export default function App() {
       .catch((err) => setWeekSummaryError(err.message))
       .finally(() => setWeekSummaryLoading(false));
   }, [selectedWeek]);
+
+  function handlePeriodTypeChange(next) {
+    setPeriodType(next);
+    setFilterYear(null);
+    setFilterMonth(null);
+    setFilterWeek(null);
+    setFilterDay(null);
+    setCustomFrom("");
+    setCustomTo("");
+  }
+
+  // Picking a custom date replaces the preset drill-down, so clear it.
+  function handleCustomFromChange(value) {
+    setCustomFrom(value);
+    setPeriodType("all");
+    setFilterYear(null);
+    setFilterMonth(null);
+    setFilterWeek(null);
+    setFilterDay(null);
+  }
+
+  function handleCustomToChange(value) {
+    setCustomTo(value);
+    setPeriodType("all");
+    setFilterYear(null);
+    setFilterMonth(null);
+    setFilterWeek(null);
+    setFilterDay(null);
+  }
+
+  function handleYearChange(year) {
+    setFilterYear(year);
+    setFilterMonth(null);
+    setFilterWeek(null);
+    setFilterDay(null);
+  }
+
+  function handleMonthChange(month) {
+    setFilterMonth(month);
+    setFilterDay(null);
+  }
+
+  // Populate the Month/Week dropdowns once a year is chosen.
+  useEffect(() => {
+    if (!filterYear) {
+      setMonths([]);
+      setWeeks([]);
+      return;
+    }
+    const range = yearRange(filterYear);
+    if (periodType === "month" || periodType === "day") {
+      getAggregates("month", range)
+        .then((data) => setMonths(data.periods || []))
+        .catch((err) => setAggError(err.message));
+    }
+    if (periodType === "week") {
+      getAggregates("week", range)
+        .then((data) => setWeeks(data.periods || []))
+        .catch((err) => setAggError(err.message));
+    }
+  }, [filterYear, periodType]);
+
+  // Populate the Date dropdown once a year + month are chosen (Daily mode).
+  useEffect(() => {
+    if (periodType !== "day" || !filterYear || !filterMonth) {
+      setDays([]);
+      return;
+    }
+    getAggregates("day", monthRange(filterYear, filterMonth))
+      .then((data) => setDays(data.periods || []))
+      .catch((err) => setAggError(err.message));
+  }, [filterYear, filterMonth, periodType]);
+
+  // Default each dropdown to its most recent option once loaded, mirroring
+  // the existing week-picker default-to-latest behaviour.
+  useEffect(() => {
+    if (periodType !== "all" && !filterYear && years.length) {
+      setFilterYear(new Date(years[years.length - 1].period_start).getFullYear());
+    }
+  }, [periodType, years, filterYear]);
+
+  useEffect(() => {
+    if ((periodType === "month" || periodType === "day") && filterYear && !filterMonth && months.length) {
+      setFilterMonth(periodMonth(months[months.length - 1].period_start));
+    }
+  }, [periodType, filterYear, filterMonth, months]);
+
+  useEffect(() => {
+    if (periodType === "week" && filterYear && !filterWeek && weeks.length) {
+      setFilterWeek(weeks[weeks.length - 1].period_start);
+    }
+  }, [periodType, filterYear, filterWeek, weeks]);
+
+  useEffect(() => {
+    if (periodType === "day" && filterYear && filterMonth && !filterDay && days.length) {
+      setFilterDay(days[days.length - 1].period_start);
+    }
+  }, [periodType, filterYear, filterMonth, filterDay, days]);
+
+  const hasCustomRange = !!customFrom && !!customTo;
+
+  const filterComplete =
+    hasCustomRange ||
+    periodType === "all" ||
+    (periodType === "year" && !!filterYear) ||
+    (periodType === "month" && !!filterYear && !!filterMonth) ||
+    (periodType === "week" && !!filterWeek) ||
+    (periodType === "day" && !!filterYear && !!filterMonth && !!filterDay);
+
+  const dashboardRange = useMemo(() => {
+    if (hasCustomRange) return { date_from: `${customFrom}T00:00:00`, date_to: `${customTo}T23:59:59` };
+    if (periodType === "year" && filterYear) return yearRange(filterYear);
+    if (periodType === "month" && filterYear && filterMonth) return monthRange(filterYear, filterMonth);
+    if (periodType === "week" && filterWeek) return weekRange(filterWeek);
+    if (periodType === "day" && filterDay) return dayRange(filterDay);
+    return {};
+  }, [hasCustomRange, customFrom, customTo, periodType, filterYear, filterMonth, filterWeek, filterDay]);
+
+  // Fetches the dashboard's displayed analytics whenever the drill-down
+  // filter changes (including "all", which fetches the unfiltered dataset).
+  useEffect(() => {
+    if (!filterComplete) return;
+    const period = hasCustomRange || periodType === "all" ? "month" : periodType;
+    getAggregates(period, dashboardRange)
+      .then(setAggregates)
+      .catch((err) => setAggError(err.message));
+  }, [periodType, dashboardRange, filterComplete, hasCustomRange]);
 
   const categories = useMemo(() => Object.keys(aggregates?.overall_category_counts || {}), [aggregates]);
   const topCategory = useMemo(() => {
@@ -130,50 +280,78 @@ export default function App() {
         <>
           {cxPage === "dashboard" && (
             <>
-              <section className="metrics-row">
-                <MetricCard label="Total feedback" value={totalFeedback} />
-                <MetricCard label="Top category" value={topCategory} />
-                <MetricCard
-                  label="Avg rating (overall)"
-                  value={aggregates?.overall_avg_rating ?? "—"}
-                />
-                <MetricCard
-                  label="Sentiment / rating agreement"
-                  value={divergence?.agreement_rate != null ? `${Math.round(divergence.agreement_rate * 100)}%` : "—"}
-                />
-              </section>
+              <PeriodFilter
+                periodType={periodType}
+                onPeriodTypeChange={handlePeriodTypeChange}
+                years={years}
+                months={months}
+                weeks={weeks}
+                days={days}
+                filterYear={filterYear}
+                onYearChange={handleYearChange}
+                filterMonth={filterMonth}
+                onMonthChange={handleMonthChange}
+                filterWeek={filterWeek}
+                onWeekChange={setFilterWeek}
+                filterDay={filterDay}
+                onDayChange={setFilterDay}
+                customFrom={customFrom}
+                customTo={customTo}
+                onCustomFromChange={handleCustomFromChange}
+                onCustomToChange={handleCustomToChange}
+              />
 
-              <section className="grid-2">
-                <div className="panel">
-                  <h2>Category Distribution</h2>
-                  <CategoryChart categoryCounts={aggregates?.overall_category_counts} />
-                </div>
-                <div className="panel">
-                  <h2>Sentiment Trend</h2>
-                  <SentimentChart
-                    sentimentPct={aggregates?.overall_sentiment_pct}
-                    sentimentCounts={aggregates?.overall_sentiment_counts}
-                  />
-                </div>
-              </section>
+              {!filterComplete ? (
+                <div className="empty-state">Choose a {periodType} to view its analytics.</div>
+              ) : (
+                <>
+                  <section className="metrics-row">
+                    <MetricCard label="Total feedback" value={totalFeedback} />
+                    <MetricCard label="Top category" value={topCategory} />
+                    <MetricCard
+                      label="Avg rating (overall)"
+                      value={aggregates?.overall_avg_rating ?? "—"}
+                    />
+                    <MetricCard
+                      label="Sentiment / rating agreement"
+                      value={divergence?.agreement_rate != null ? `${Math.round(divergence.agreement_rate * 100)}%` : "—"}
+                    />
+                  </section>
 
-              <section className="panel">
-                <h2>Top Themes</h2>
-                <ThemeList topThemes={aggregates?.overall_top_themes} />
-              </section>
+                  <section className="grid-2">
+                    <div className="panel">
+                      <h2>Category Distribution</h2>
+                      <CategoryChart categoryCounts={aggregates?.overall_category_counts} />
+                    </div>
+                    <div className="panel">
+                      <h2>Sentiment Trend</h2>
+                      <SentimentChart
+                        sentimentPct={aggregates?.overall_sentiment_pct}
+                        sentimentCounts={aggregates?.overall_sentiment_counts}
+                      />
+                    </div>
+                  </section>
 
-              <section className="panel">
-                <h2>Feedback</h2>
-                <FeedbackTable categories={categories} />
-              </section>
+                  <section className="panel">
+                    <h2>Top Themes</h2>
+                    <ThemeList topThemes={aggregates?.overall_top_themes} />
+                  </section>
+
+                  <section className="panel">
+                    <h2>Feedback</h2>
+                    <FeedbackTable categories={categories} dateFrom={dashboardRange.date_from} dateTo={dashboardRange.date_to} />
+                  </section>
+                </>
+              )}
             </>
           )}
 
           {cxPage === "weekly" && (
             <section className="panel">
-              <div className="panel__header-row">
-                <h2>Weekly insight summary</h2>
+              <h2>Weekly insight summary</h2>
+              <div className="week-picker-row">
                 <select
+                  id="week-select"
                   className="week-picker"
                   value={selectedWeek || ""}
                   onChange={(e) => setSelectedWeek(e.target.value)}

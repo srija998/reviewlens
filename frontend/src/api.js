@@ -12,14 +12,19 @@ async function request(path, options) {
   return res.json();
 }
 
-export function getAggregates(period = "month") {
-  return request(`/aggregates?period=${period}`);
+export function getAggregates(period = "month", { date_from, date_to } = {}) {
+  const params = new URLSearchParams({ period });
+  if (date_from) params.set("date_from", date_from);
+  if (date_to) params.set("date_to", date_to);
+  return request(`/aggregates?${params.toString()}`);
 }
 
-export function getFeedback({ limit = 50, offset = 0, category, sentiment } = {}) {
+export function getFeedback({ limit = 50, offset = 0, category, sentiment, date_from, date_to } = {}) {
   const params = new URLSearchParams({ limit, offset });
   if (category) params.set("category", category);
   if (sentiment) params.set("sentiment", sentiment);
+  if (date_from) params.set("date_from", date_from);
+  if (date_to) params.set("date_to", date_to);
   return request(`/feedback?${params.toString()}`);
 }
 

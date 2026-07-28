@@ -82,8 +82,12 @@ def get_feedback(feedback_id: int):
 
 
 @app.get("/aggregates")
-def aggregates(period: str = Query("month", pattern="^(week|month)$")):
-    return get_aggregates(period_type=period)
+def aggregates(
+    period: str = Query("month", pattern="^(day|week|month|year)$"),
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+):
+    return get_aggregates(period_type=period, date_from=date_from, date_to=date_to)
 
 
 @app.get("/summary", response_model=WeeklySummaryOut)

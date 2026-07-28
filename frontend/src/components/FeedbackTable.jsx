@@ -3,7 +3,7 @@ import { getFeedback } from "../api";
 
 const PAGE_SIZE = 10;
 
-export default function FeedbackTable({ categories }) {
+export default function FeedbackTable({ categories, dateFrom, dateTo }) {
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(0);
   const [category, setCategory] = useState("");
@@ -12,13 +12,24 @@ export default function FeedbackTable({ categories }) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    setPage(0);
+  }, [dateFrom, dateTo]);
+
+  useEffect(() => {
     setLoading(true);
     setError(null);
-    getFeedback({ limit: PAGE_SIZE, offset: page * PAGE_SIZE, category: category || undefined, sentiment: sentiment || undefined })
+    getFeedback({
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
+      category: category || undefined,
+      sentiment: sentiment || undefined,
+      date_from: dateFrom,
+      date_to: dateTo,
+    })
       .then(setRows)
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [page, category, sentiment]);
+  }, [page, category, sentiment, dateFrom, dateTo]);
 
   return (
     <div>

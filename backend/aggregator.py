@@ -75,8 +75,18 @@ def theme_counts_from_map(df: pd.DataFrame, theme_map: dict[str, str], n: int = 
     return sorted(counts.items(), key=lambda kv: -kv[1])[:n]
 
 
+PERIOD_FREQ = {"day": "D", "week": "W-MON", "month": "M", "year": "Y"}
+
+PERIOD_END_OFFSETS = {
+    "day": pd.Timedelta(days=0),
+    "week": pd.Timedelta(days=6),
+    "month": pd.offsets.MonthEnd(0),
+    "year": pd.offsets.YearEnd(0),
+}
+
+
 def build_period_stats(df: pd.DataFrame, period_type: str = "month", theme_map: Optional[dict] = None) -> list[dict]:
-    freq = "W-MON" if period_type == "week" else "M"
+    freq = PERIOD_FREQ.get(period_type, "M")
     if theme_map is None:
         all_themes = [t for themes in df["themes"] for t in (themes or [])]
         theme_map = canonicalize_themes(all_themes)
@@ -97,7 +107,7 @@ def build_period_stats(df: pd.DataFrame, period_type: str = "month", theme_map: 
         stats.append(
             {
                 "period_start": period_start,
-                "period_end": period_start + (pd.Timedelta(days=6) if period_type == "week" else pd.offsets.MonthEnd(0)),
+                "period_end": period_start + PERIOD_END_OFFSETS.get(period_type, pd.offsets.MonthEnd(0)),
                 "period_type": period_type,
                 "total_count": len(group),
                 "avg_rating": round(float(group["rating"].mean()), 2),
@@ -150,11 +160,20 @@ def sentiment_rating_divergence(df: pd.DataFrame) -> dict:
     }
 
 
-def get_aggregates(period_type: str = "month") -> dict:
+def get_aggregates(
+    period_type: str = "month",
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+) -> dict:
     with db.get_conn() as conn:
         rows = db.fetch_all_classified(conn)
     df = _rows_to_df(rows)
     df["review_date"] = pd.to_datetime(df["review_date"])
+
+    if date_from is not None:
+        df = df[df["review_date"] >= pd.Timestamp(date_from)]
+    if date_to is not None:
+        df = df[df["review_date"] <= pd.Timestamp(date_to)]
 
     all_themes = [t for themes in df["themes"] for t in (themes or [])]
     theme_map = canonicalize_themes(all_themes)
