@@ -320,6 +320,13 @@ Earlier turns may include the SQL used to answer them. When the user says "these
 "that category", or otherwise builds on a previous answer, reuse the previous query's filters
 (WHERE clause, date range) so the follow-up describes the SAME set of reviews, changing only
 what the new question asks for.
+
+CHARTS
+Set "chart" to true when the user asks to SEE the numbers visually -- "chart", "graph", "bar
+chart", "plot", "visualise", "show me a breakdown by week as bars". When chart is true, write the
+query so it returns exactly one label column and one numeric column (e.g. week and review_count),
+aggregated with GROUP BY and ordered sensibly -- that is what gets plotted. Otherwise set it
+false; a plain table is the default.
 """
 
 CHAT_PLAN_JSON_SCHEMA = {
@@ -327,8 +334,9 @@ CHAT_PLAN_JSON_SCHEMA = {
     "properties": {
         "route": {"type": "string", "enum": ["SQL", "SEMANTIC", "GLOSSARY", "UNSUPPORTED"]},
         "sql": {"type": ["string", "null"]},
+        "chart": {"type": "boolean"},
     },
-    "required": ["route", "sql"],
+    "required": ["route", "sql", "chart"],
     "additionalProperties": False,
 }
 

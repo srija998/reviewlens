@@ -91,9 +91,19 @@ class ChatTable(BaseModel):
     rows: list[list[Any]]
 
 
+class ChatChart(BaseModel):
+    type: str
+    labels: list[str]
+    values: list[float]
+    x_label: str
+    y_label: str
+    truncated: bool = False
+
+
 class ChatResponse(BaseModel):
     route: str
     answer: str
     sources: list[ChatSource] = Field(default_factory=list)
     table: Optional[ChatTable] = None
     sql: Optional[str] = None
+    chart: Optional[ChatChart] = None

@@ -339,8 +339,20 @@
 
 /* Result tables need more room than a normal chat bubble, and must scroll rather than
    stretch the page when a query returns many columns. */
-.chat-widget__message--assistant:has(.chat-widget__table-wrap) {
+.chat-widget__message--assistant:has(.chat-widget__table-wrap),
+.chat-widget__message--assistant:has(.chat-widget__chart) {
   max-width: 100%;
+}
+
+.chat-widget__chart {
+  margin-top: 12px;
+  max-height: 300px;
+}
+
+.chat-widget__chart-note {
+  margin-top: 6px;
+  font-size: 12px;
+  opacity: 0.7;
 }
 
 .chat-widget__table-wrap {
