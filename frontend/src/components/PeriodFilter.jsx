@@ -36,6 +36,7 @@ export default function PeriodFilter({
   return (
     <div className="period-picker">
       <select value={periodType} onChange={(e) => onPeriodTypeChange(e.target.value)}>
+        {periodType === "custom" && <option value="custom" disabled>Custom range</option>}
         {PERIOD_TYPES.map((p) => (
           <option key={p.value} value={p.value}>{p.label}</option>
         ))}
@@ -90,6 +91,22 @@ export default function PeriodFilter({
           ))}
         </select>
       )}
+
+      <div className="period-picker__custom-range">
+        <input
+          type="date"
+          aria-label="From date"
+          value={customFrom}
+          onChange={(e) => onCustomFromChange(e.target.value)}
+        />
+        <span className="period-picker__custom-range-sep">to</span>
+        <input
+          type="date"
+          aria-label="To date"
+          value={customTo}
+          onChange={(e) => onCustomToChange(e.target.value)}
+        />
+      </div>
     </div>
   );
 }

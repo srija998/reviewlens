@@ -87,9 +87,11 @@ export default function App() {
   }
 
   // Picking a custom date replaces the preset drill-down, so clear it.
+  // periodType becomes "custom" (not "all") so that clicking "All time"
+  // afterwards is a real change and actually resets the dashboard.
   function handleCustomFromChange(value) {
     setCustomFrom(value);
-    setPeriodType("all");
+    setPeriodType("custom");
     setFilterYear(null);
     setFilterMonth(null);
     setFilterWeek(null);
@@ -98,7 +100,7 @@ export default function App() {
 
   function handleCustomToChange(value) {
     setCustomTo(value);
-    setPeriodType("all");
+    setPeriodType("custom");
     setFilterYear(null);
     setFilterMonth(null);
     setFilterWeek(null);
@@ -302,7 +304,11 @@ export default function App() {
               />
 
               {!filterComplete ? (
-                <div className="empty-state">Choose a {periodType} to view its analytics.</div>
+                <div className="empty-state">
+                  {periodType === "custom"
+                    ? "Pick both a from and to date to view analytics for that range."
+                    : `Choose a ${periodType} to view its analytics.`}
+                </div>
               ) : (
                 <>
                   <section className="metrics-row">
