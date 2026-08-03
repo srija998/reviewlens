@@ -28,7 +28,7 @@ A delivery app receives thousands of free-text reviews a month. Recurring pain p
 
 ## Solution
 
-1. **Structured extraction** — one LLM call per batch assigns a category from a fixed 10-item taxonomy, a sentiment label with a numeric score, an urgency level, and 2–5 theme phrases. Sentiment is judged from the **review text, not the star rating**, so sarcasm and mis-taps are caught.
+1. **Structured extraction** — one LLM call per batch assigns a category from a fixed 10-item taxonomy, a sentiment label with a numeric score, an urgency level, and theme phrases (the prompt asks for 2–5). Sentiment is judged from the **review text, not the star rating**, so sarcasm and mis-taps are caught.
 2. **A semantic layer** — every review is embedded into a 384-dimension vector in pgvector, enabling meaning-based search that keyword filters cannot express.
 3. **Natural-language querying** — Ask AI routes each question, generates a PostgreSQL `SELECT`, runs it behind two independent read-only guardrails, and narrates the result with a table and optional chart.
 
@@ -158,7 +158,7 @@ Reviews go out **8 per request**, each tagged with an `id` for order-safe mappin
 
 Pydantic then validates enums, list lengths, score range, and rationale length. A failed row is re-sent **individually** with the validation error attached, up to 2 times; if that still fails, sentiment is derived from the star rating and the row is flagged `needs_review`. The fallback is deliberate — the pipeline never drops a review and never stores an invalid one.
 
-**Taxonomy:** Delivery Experience · Pricing & Charges · Food/Order Quality · App/Technical Issues · Customer Support & Refunds · Offers & Discounts · Payment Issues · Competitor Comparison · General Praise · Other
+**Taxonomy:** Delivery Experience · Pricing & Charges · Food/Order Quality · App/Technical Issues · Customer Support & Refunds · Offers & Discounts · Payment Issues · Competitor Comparison · General Praise / Positive Experience · Other
 
 ### 2. Sentiment Analysis
 
@@ -171,7 +171,7 @@ The dashboard also reports a **sentiment / rating agreement** rate. This is a *m
 
 ### 3. Theme Extraction
 
-The model returns 2–5 short lowercase phrases per review (e.g. `"refund denied"`). Left alone these fragment badly, so a second stage canonicalises them: each unique phrase is embedded locally, pairs with cosine similarity **≥ 0.72** are merged using union-find, and each cluster adopts its most frequent phrase as the canonical label. This is why "Top Themes" shows real recurring issues instead of hundreds of near-identical one-offs.
+The prompt asks for 2–5 short lowercase phrases per review (e.g. `"refund denied"`); validation accepts 1–5, since a single-issue review legitimately yields one theme. Left alone these fragment badly, so a second stage canonicalises them: each unique phrase is embedded locally, pairs with cosine similarity **≥ 0.72** are merged using union-find, and each cluster adopts its most frequent phrase as the canonical label. This is why "Top Themes" shows real recurring issues instead of hundreds of near-identical one-offs.
 
 ### 4. Weekly Summary
 
@@ -190,7 +190,7 @@ A single planning call routes each question one of four ways:
 | **GLOSSARY** | *"What does sentiment/rating agreement mean?"* | Answers from fixed definitions — never touches review data |
 | **UNSUPPORTED** | Any attempt to insert, update, or delete | Politely refuses |
 
-**SQL safety uses two independent layers**, because prompt instructions are not a security boundary. `validate_sql()` rejects anything that isn't a single bare `SELECT`/`WITH` — no semicolons, comments, dollar-quoting, or forbidden keywords (including data-modifying CTEs) — with string literals masked first, so a review containing the word *"delete"* doesn't trip the filter. Independently, `get_readonly_conn()` hands back a connection PostgreSQL itself refuses writes on, with a 5-second statement timeout.
+**SQL safety uses two independent layers**, because prompt instructions are not a security boundary. `validate_sql()` rejects anything that isn't a single bare `SELECT`/`WITH` — no semicolons, comments, dollar-quoting, or forbidden keywords (including data-modifying CTEs) — with string literals masked first, so a review containing the word *"delete"* doesn't trip the filter. Independently, `get_readonly_conn()` hands back a connection PostgreSQL itself refuses writes on, with a 5-second statement timeout. A query without its own `LIMIT` also gets one appended, capping any single result at 200 rows.
 
 The last 8 turns are passed back to the planner **with each answer's SQL attached**, so follow-ups like *"now break those down by week"* reuse the previous query's filters.
 
@@ -237,16 +237,6 @@ The app opens on a **role gate** — *Continue as Customer* or *Continue as CX T
 
 **Period filter:** All time · Daily · Weekly · Monthly · Yearly, plus a custom from/to range. Drill-downs cascade — picking a year populates the month dropdown, a month populates the day dropdown — and each option shows its review count, defaulting to the most recent.
 
-## Screenshots
-
-| View | Screenshot |
-|---|---|
-| Role selection | `docs/screenshots/role-select.png` |
-| CX dashboard | `docs/screenshots/dashboard.png` |
-| Weekly AI report | `docs/screenshots/weekly-report.png` |
-| Ask AI with chart | `docs/screenshots/ask-ai.png` |
-<!-- Replace each path with: ![Description](docs/screenshots/filename.png) -->
-
 ## Installation
 
 **Prerequisites:** Python 3.9+ · Node 20+ · PostgreSQL 14+ with `pgvector` available · an OpenAI API key
@@ -291,10 +281,20 @@ cd ../data && python reshape_data.py  # 2. clean the raw dataset
 cd ../backend && python pipeline.py   # 3. classify + ingest 150 reviews (uses OpenAI)
 uvicorn main:app --reload --port 8000 # 4. terminal A — backend
 cd ../frontend && npm run dev         # 5. terminal B — frontend
-pytest tests/                         # (optional) guardrail + chart-spec tests
+cd ../backend && pytest tests/        # (optional) guardrail + chart-spec tests
 ```
 
 Open **http://localhost:5173** for the app and **http://localhost:8000/docs** for the API.
+
+## Troubleshooting
+
+**`NotImplementedError: Cannot copy out of meta tensor` from `/aggregates`**
+
+`requirements.txt` pins `sentence-transformers` but not its `transformers` dependency, so a fresh install resolves to the newest release. From `transformers` 4.56 onwards, model weights are materialised off the meta device, and that load path is not thread-safe. FastAPI serves the sync routes from a threadpool, so two dashboard requests arriving together (e.g. `period=week` and `period=month`) both raced to build the embedding model on a cold cache — one won, the rest raised this error.
+
+`get_model()` in `embeddings.py` now serialises the load behind a lock, so the first caller loads the model while the others wait for the cache. If a future `transformers` release breaks the pairing in some other way, pin it in `requirements.txt` next to `sentence-transformers`.
+
+**`Address already in use` on startup** — `run.sh` pre-checks both ports and names the process holding one. Either stop the running stack or shift the port: `BACKEND_PORT=8001 ./run.sh`.
 
 ## Example Usage
 
