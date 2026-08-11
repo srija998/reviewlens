@@ -241,7 +241,7 @@ export default function App() {
   }
 
   if (aggError) {
-    return <div className="app app--error">Could not load dashboard: {aggError}. Is the backend running on :8000?</div>;
+    return <div className="app app--error">Could not load dashboard: {aggError}. Is the backend running on :8001?</div>;
   }
 
   return (

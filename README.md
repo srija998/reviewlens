@@ -213,7 +213,7 @@ Four tables, with `feedback` as the parent and cascading deletes throughout.
 
 ## API Endpoints
 
-Interactive docs at `http://localhost:8000/docs` once running.
+Interactive docs at `http://localhost:8001/docs` once running.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -263,7 +263,7 @@ Create a `.env` file in the `PulseAi/` directory:
 | `DATABASE_URL` | No | `postgresql://localhost:5432/pulseai` | PostgreSQL connection string |
 | `EMBEDDING_MODEL` | No | `all-MiniLM-L6-v2` | Must stay 384-dimensional to match the schema |
 
-The frontend optionally reads `VITE_API_URL` (default `http://localhost:8000`).
+The frontend optionally reads `VITE_API_URL` (default `http://localhost:8001`).
 
 ## How to Run the Project
 
@@ -279,12 +279,12 @@ The frontend optionally reads `VITE_API_URL` (default `http://localhost:8000`).
 cd backend && python db.py            # 1. apply the database schema
 cd ../data && python reshape_data.py  # 2. clean the raw dataset
 cd ../backend && python pipeline.py   # 3. classify + ingest 150 reviews (uses OpenAI)
-uvicorn main:app --reload --port 8000 # 4. terminal A — backend
+uvicorn main:app --reload --port 8001 # 4. terminal A — backend
 cd ../frontend && npm run dev         # 5. terminal B — frontend
 cd ../backend && pytest tests/        # (optional) guardrail + chart-spec tests
 ```
 
-Open **http://localhost:5173** for the app and **http://localhost:8000/docs** for the API.
+Open **http://localhost:5173** for the app and **http://localhost:8001/docs** for the API.
 
 ## Troubleshooting
 
@@ -311,7 +311,7 @@ Open **http://localhost:5173** for the app and **http://localhost:8000/docs** fo
 **Submit a review via the API:**
 
 ```bash
-curl -X POST http://localhost:8000/feedback \
+curl -X POST http://localhost:8001/feedback \
   -H "Content-Type: application/json" \
   -d '{"review_date":"2026-07-20T10:00:00","review_description":"Order arrived cold and 40 minutes late, support refused a refund.","rating":1}'
 ```

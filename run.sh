@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 ROOT="$PWD"
 
 PG_BIN="/Applications/Postgres.app/Contents/Versions/latest/bin"
-BACKEND_PORT="${BACKEND_PORT:-8000}"
+BACKEND_PORT="${BACKEND_PORT:-8001}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 
 # DATABASE_URL comes from .env; fall back to the same default the app uses.
