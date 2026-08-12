@@ -164,8 +164,11 @@ def fetch_feedback(
     clauses = []
     params: list = []
     if category:
-        clauses.append("c.primary_category = %s")
-        params.append(category)
+        # Matches the category in either role, so the row count here reconciles with the mention
+        # count the dashboard chart plots. Filtering on primary alone would return fewer rows
+        # than the bar for that category is tall.
+        clauses.append("(c.primary_category = %s OR %s = ANY(c.secondary_categories))")
+        params.extend([category, category])
     if sentiment:
         clauses.append("c.sentiment = %s")
         params.append(sentiment)
@@ -231,8 +234,8 @@ def similarity_search(
     clauses = []
     params: list = [query_embedding]
     if category:
-        clauses.append("c.primary_category = %s")
-        params.append(category)
+        clauses.append("(c.primary_category = %s OR %s = ANY(c.secondary_categories))")
+        params.extend([category, category])
     if date_from:
         clauses.append("f.review_date >= %s")
         params.append(date_from)

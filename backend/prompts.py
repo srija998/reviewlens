@@ -1,16 +1,35 @@
 """All classification/router/summary prompts and few-shot examples, in one place."""
-from taxonomy import CATEGORIES, CATEGORY_DESCRIPTIONS, SENTIMENT_LABELS, URGENCY_LABELS
+from taxonomy import (
+    CATEGORIES,
+    CATEGORY_DESCRIPTIONS,
+    CATEGORY_PRECEDENCE,
+    SENTIMENT_LABELS,
+    URGENCY_LABELS,
+)
 
 TAXONOMY_BLOCK = "\n".join(f"- {c}: {CATEGORY_DESCRIPTIONS[c]}" for c in CATEGORIES)
+PRECEDENCE_BLOCK = "\n".join(f"{i + 1}. {c}" for i, c in enumerate(CATEGORY_PRECEDENCE))
 
 SYSTEM_PROMPT = f"""You are a feedback classification engine for a food-delivery app.
 Classify each review into this fixed taxonomy (use the exact category strings):
 
 {TAXONOMY_BLOCK}
 
+CATEGORY PRECEDENCE (highest customer impact first):
+
+{PRECEDENCE_BLOCK}
+
+A review often raises more than one topic ("I can't log in and I'm also being billed wrongly").
+When it does, the primary_category is the topic highest on the precedence list -- NOT whichever
+topic is mentioned first, described at greatest length, or sounds angriest. Precedence ranks
+topics only; how badly a specific review needs attention belongs in `urgency`.
+
 For each review, output:
-- primary_category: the single best-fitting category above
-- secondary_categories: 0-2 additional categories that also clearly apply (empty list if none)
+- primary_category: the only category if the review raises one topic; otherwise the
+  highest-precedence category among the topics it raises
+- secondary_categories: the other 0-2 categories that also clearly apply, listed in precedence
+  order (empty list if none). "General Praise / Positive Experience" is primary only when no
+  other category applies at all
 - sentiment: one of {SENTIMENT_LABELS}
 - sentiment_score: float from -1.0 (very negative) to 1.0 (very positive), consistent with
   the sentiment label (negative must be <= 0.2, positive must be >= -0.2)
@@ -33,13 +52,13 @@ FEW_SHOT_EXAMPLES = [
         "review": "Amazing!!! The delivery is always on time. And the delivery person also behaves really nicely! Thanks swiggy!",
         "rating": 5,
         "output": {
-            "primary_category": "General Praise / Positive Experience",
-            "secondary_categories": ["Delivery Experience"],
+            "primary_category": "Delivery Experience",
+            "secondary_categories": ["General Praise / Positive Experience"],
             "sentiment": "positive",
             "sentiment_score": 0.9,
             "urgency": "low",
             "themes": ["on-time delivery", "polite delivery staff"],
-            "rationale": "Unqualified praise for punctuality and delivery staff behaviour.",
+            "rationale": "Praise, but specifically about delivery, which outranks General Praise.",
         },
     },
     {
@@ -85,26 +104,26 @@ FEW_SHOT_EXAMPLES = [
         "review": "Payment page is not working and displaying The app crashes as i select for payment.",
         "rating": 2,
         "output": {
-            "primary_category": "App/Technical Issues",
-            "secondary_categories": ["Payment Issues"],
+            "primary_category": "Payment Issues",
+            "secondary_categories": ["App/Technical Issues"],
             "sentiment": "negative",
             "sentiment_score": -0.6,
             "urgency": "medium",
             "themes": ["app crash", "payment page broken"],
-            "rationale": "App crashes specifically at the payment step, blocking checkout.",
+            "rationale": "A crash blocks checkout; Payment Issues outranks App/Technical Issues.",
         },
     },
     {
         "review": "I wish I could give minus.. I placed the order at 8 pm, I was literally starving when I placed the order...and the rider updated the order delivered at 9.12 pm. Despite clear location and address mentioned by me...no action was taken by swiggy. I called on customer care, she told that the delivery boy updated the delivered by mistake but no refund can be issued by her. Pathetic service",
         "rating": 1,
         "output": {
-            "primary_category": "Customer Support & Refunds",
-            "secondary_categories": ["Delivery Experience"],
+            "primary_category": "Delivery Experience",
+            "secondary_categories": ["Customer Support & Refunds"],
             "sentiment": "negative",
             "sentiment_score": -0.9,
             "urgency": "high",
             "themes": ["falsely marked delivered", "refund denied"],
-            "rationale": "Order falsely marked delivered and support refused a refund or resolution.",
+            "rationale": "Order falsely marked delivered, then refund refused; delivery outranks support.",
         },
     },
     {
@@ -245,6 +264,12 @@ GLOSSARY = {
     "from the review text (not the star rating).",
     "category": "The topic a review is about -- a fixed list of 10 topics like Delivery "
     "Experience or Pricing & Charges.",
+    "secondary category": "A second or third topic the same review also raises. A review saying "
+    "'I can't log in and I'm being billed wrongly' is filed under Payment Issues with "
+    "App/Technical Issues as a secondary category.",
+    "precedence": "The fixed ranking used to decide which topic becomes a review's primary "
+    "category when it raises more than one, ordered by customer impact: "
+    f"{', '.join(CATEGORY_PRECEDENCE)}. It ranks topics, not urgency.",
     "urgency": "How urgently a review needs attention: low, medium, or high -- high means churn "
     "risk, a safety issue, fraud/theft, or significant money loss.",
     "needs_review": "Marks a review whose AI classification failed validation, so a human should "
@@ -268,8 +293,11 @@ SQL_SCHEMA_BLOCK = f"""Table feedback:
 
 Table classifications (exactly one row per feedback; join ON classifications.feedback_id = feedback.id):
   feedback_id          INTEGER
-  primary_category     TEXT     -- one of: {CATEGORIES}
-  secondary_categories TEXT[]
+  primary_category     TEXT     -- one of: {CATEGORIES}. When a review raises several topics this
+                                -- is the highest-precedence one (precedence order: {CATEGORY_PRECEDENCE})
+  secondary_categories TEXT[]   -- the review's other topics. To count every MENTION of a category,
+                                -- not just reviews filed under it, also check this column, e.g.
+                                -- WHERE primary_category = 'X' OR 'X' = ANY(secondary_categories)
   sentiment            TEXT     -- one of: {SENTIMENT_LABELS}
   sentiment_score      REAL     -- -1.0 (very negative) .. 1.0 (very positive)
   urgency              TEXT     -- one of: {URGENCY_LABELS}

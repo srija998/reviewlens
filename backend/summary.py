@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 import db
-from aggregator import _rows_to_df, build_period_stats
+from aggregator import PERIOD_END_OFFSETS, _rows_to_df, build_period_stats
 from prompts import SUMMARY_JSON_SCHEMA, SUMMARY_SYSTEM_PROMPT
 
 load_dotenv()
@@ -56,10 +56,25 @@ def _pick_quotes(period_df: pd.DataFrame, pain_category: str) -> list[dict]:
     ]
 
 
+def _period_is_open(period_start: pd.Timestamp, period_type: str) -> bool:
+    """True while the period can still receive feedback (today falls on or before its last day).
+
+    Open periods are deliberately never cached. Caching one would freeze both the narrative
+    and the `stats` block at whatever the counts were on first view, while /aggregates keeps
+    computing live from the DB -- so the weekly insight panel would contradict the metric
+    cards next to it as soon as another review landed. The window has to stay uncached on
+    both read and write: a row written mid-period would be served back unchanged forever
+    once the period closed and cache reads resumed.
+    """
+    period_end = period_start + PERIOD_END_OFFSETS.get(period_type, pd.offsets.MonthEnd(0))
+    return pd.Timestamp(period_end).normalize() >= pd.Timestamp.today().normalize()
+
+
 def generate_period_summary(period_start: datetime, period_type: str = "month", force: bool = False) -> dict:
     period_start = pd.Timestamp(period_start)
+    is_open = _period_is_open(period_start, period_type)
 
-    if not force:
+    if not force and not is_open:
         with db.get_conn() as conn:
             cached = db.fetch_weekly_summary(conn, period_start.to_pydatetime(), period_type)
         if cached:
@@ -105,15 +120,16 @@ def generate_period_summary(period_start: datetime, period_type: str = "month", 
     )
     summary_json = json.loads(response.choices[0].message.content)
 
-    with db.get_conn() as conn:
-        db.upsert_weekly_summary(
-            conn,
-            period_start.to_pydatetime(),
-            pd.Timestamp(period_stats["period_end"]).to_pydatetime(),
-            period_type,
-            summary_json,
-            period_stats,
-        )
+    if not is_open:
+        with db.get_conn() as conn:
+            db.upsert_weekly_summary(
+                conn,
+                period_start.to_pydatetime(),
+                pd.Timestamp(period_stats["period_end"]).to_pydatetime(),
+                period_type,
+                summary_json,
+                period_stats,
+            )
 
     return {
         "period_start": period_start,

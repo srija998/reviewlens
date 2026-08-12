@@ -75,6 +75,20 @@ def theme_counts_from_map(df: pd.DataFrame, theme_map: dict[str, str], n: int = 
     return sorted(counts.items(), key=lambda kv: -kv[1])[:n]
 
 
+def secondary_category_counts(secondary_lists) -> dict[str, int]:
+    """Count how often each category appears as a SECONDARY topic.
+
+    Reviews raising several topics are filed under their highest-precedence one, so a category
+    that is usually somebody's second problem is invisible in primary_category counts alone.
+    These counts are mentions, not reviews: one review can add to two of them.
+    """
+    counts: dict[str, int] = defaultdict(int)
+    for categories in secondary_lists:
+        for category in categories or []:
+            counts[category] += 1
+    return dict(sorted(counts.items(), key=lambda kv: -kv[1]))
+
+
 PERIOD_FREQ = {"day": "D", "week": "W-MON", "month": "M", "year": "Y"}
 
 PERIOD_END_OFFSETS = {
@@ -115,6 +129,7 @@ def build_period_stats(df: pd.DataFrame, period_type: str = "month", theme_map: 
                     k: round(100 * v / len(group), 1) for k, v in sentiment_counts.items()
                 },
                 "category_counts": category_counts,
+                "secondary_category_counts": secondary_category_counts(group["secondary_categories"]),
                 "top_themes": sorted(theme_counts.items(), key=lambda kv: -kv[1])[:10],
             }
         )
@@ -182,6 +197,7 @@ def get_aggregates(
         "periods": build_period_stats(df, period_type=period_type, theme_map=theme_map),
         "sentiment_rating_divergence": sentiment_rating_divergence(df),
         "overall_category_counts": df["primary_category"].value_counts().to_dict(),
+        "overall_secondary_category_counts": secondary_category_counts(df["secondary_categories"]),
         "overall_sentiment_counts": df["sentiment"].value_counts().to_dict(),
         "overall_sentiment_pct": {
             k: round(100 * v / len(df), 1) for k, v in df["sentiment"].value_counts().items()

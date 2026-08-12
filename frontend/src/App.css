@@ -262,6 +262,14 @@
   max-width: 420px;
 }
 
+/* Secondary topics are context for the primary category, so they read one step back. */
+.feedback-table__secondary {
+  color: var(--text);
+  opacity: 0.75;
+  font-size: 12px;
+  max-width: 170px;
+}
+
 .row--needs-review {
   background: color-mix(in srgb, orange 8%, transparent);
 }

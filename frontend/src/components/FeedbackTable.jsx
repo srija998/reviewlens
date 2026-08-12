@@ -3,7 +3,7 @@ import { getFeedback } from "../api";
 
 const PAGE_SIZE = 10;
 
-export default function FeedbackTable({ categories, dateFrom, dateTo }) {
+export default function FeedbackTable({ categories, dateFrom, dateTo, refreshKey }) {
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(0);
   const [category, setCategory] = useState("");
@@ -11,9 +11,11 @@ export default function FeedbackTable({ categories, dateFrom, dateTo }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // A new submission lands on page 1 (rows are newest-first), so jump back there rather than
+  // refreshing whichever page the user happened to be on and appearing to do nothing.
   useEffect(() => {
     setPage(0);
-  }, [dateFrom, dateTo]);
+  }, [dateFrom, dateTo, refreshKey]);
 
   useEffect(() => {
     setLoading(true);
@@ -29,7 +31,7 @@ export default function FeedbackTable({ categories, dateFrom, dateTo }) {
       .then(setRows)
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [page, category, sentiment, dateFrom, dateTo]);
+  }, [page, category, sentiment, dateFrom, dateTo, refreshKey]);
 
   return (
     <div>
@@ -59,7 +61,8 @@ export default function FeedbackTable({ categories, dateFrom, dateTo }) {
               <th>Date</th>
               <th>Review</th>
               <th>Rating</th>
-              <th>Category</th>
+              <th>Primary Category</th>
+              <th>Secondary Category</th>
               <th>Sentiment</th>
               <th>Urgency</th>
             </tr>
@@ -71,6 +74,11 @@ export default function FeedbackTable({ categories, dateFrom, dateTo }) {
                 <td className="feedback-table__text">{r.review_description}</td>
                 <td>{r.rating}</td>
                 <td>{r.classification?.primary_category ?? "—"}</td>
+                <td className="feedback-table__secondary">
+                  {r.classification?.secondary_categories?.length
+                    ? r.classification.secondary_categories.join(", ")
+                    : "—"}
+                </td>
                 <td className={`sentiment-badge sentiment-badge--${r.classification?.sentiment ?? "none"}`}>
                   {r.classification?.sentiment ?? "—"}
                 </td>

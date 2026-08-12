@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "./App.css";
 import { getAggregates, getSummary } from "./api";
+import { combineCategoryCounts } from "./categoryUtils";
 import { dayRange, monthRange, periodMonth, weekRange, yearRange } from "./dateUtils";
 import CategoryChart from "./components/CategoryChart";
 import ChatWidget from "./components/ChatWidget";
@@ -24,6 +25,12 @@ export default function App() {
   const [weekSummaryLoading, setWeekSummaryLoading] = useState(false);
   const [weekSummaryError, setWeekSummaryError] = useState(null);
   const [cxPage, setCxPage] = useState("dashboard");
+
+  // Bumped on every successful submit. The filter-reset below sets state that is usually already
+  // at its default ("all", no year/month), and React skips a re-render when the value is
+  // unchanged -- so the dashboard fetch never re-ran and the new review only appeared on a manual
+  // page reload. This counter always changes, so it is the dependency that actually refetches.
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // Dashboard drill-down filter: all | day | week | month | year.
   const [periodType, setPeriodType] = useState("all");
@@ -61,6 +68,7 @@ export default function App() {
     setFilterDay(null);
     setCustomFrom("");
     setCustomTo("");
+    setRefreshKey((k) => k + 1);
   }
 
   useEffect(() => {
@@ -75,7 +83,10 @@ export default function App() {
       .then(setWeekSummary)
       .catch((err) => setWeekSummaryError(err.message))
       .finally(() => setWeekSummaryLoading(false));
-  }, [selectedWeek]);
+    // refreshKey is a dependency so that submitting feedback for the week already on screen
+    // re-fetches the summary. Without it, loadAggregates() sets selectedWeek to the same
+    // value, React bails out, and the panel keeps rendering the pre-submit narrative.
+  }, [selectedWeek, refreshKey]);
 
   function handlePeriodTypeChange(next) {
     setPeriodType(next);
@@ -204,14 +215,25 @@ export default function App() {
     getAggregates(period, dashboardRange)
       .then(setAggregates)
       .catch((err) => setAggError(err.message));
-  }, [periodType, dashboardRange, filterComplete, hasCustomRange]);
+  }, [periodType, dashboardRange, filterComplete, hasCustomRange, refreshKey]);
 
-  const categories = useMemo(() => Object.keys(aggregates?.overall_category_counts || {}), [aggregates]);
+  // Counted the same way the category chart counts, so the card and the chart can't disagree:
+  // a review counts under every topic it raises, not just its primary one.
+  const categoryMentions = useMemo(
+    () =>
+      combineCategoryCounts(
+        aggregates?.overall_category_counts,
+        aggregates?.overall_secondary_category_counts,
+      ),
+    [aggregates],
+  );
+
+  const categories = useMemo(() => Object.keys(categoryMentions), [categoryMentions]);
   const topCategory = useMemo(() => {
-    const entries = Object.entries(aggregates?.overall_category_counts || {});
+    const entries = Object.entries(categoryMentions);
     if (!entries.length) return "—";
     return entries.sort((a, b) => b[1] - a[1])[0][0];
-  }, [aggregates]);
+  }, [categoryMentions]);
 
   const totalFeedback = useMemo(
     () => (aggregates?.periods || []).reduce((sum, p) => sum + p.total_count, 0),
@@ -328,7 +350,10 @@ export default function App() {
                   <section className="grid-2">
                     <div className="panel">
                       <h2>Category Distribution</h2>
-                      <CategoryChart categoryCounts={aggregates?.overall_category_counts} />
+                      <CategoryChart
+                        categoryCounts={aggregates?.overall_category_counts}
+                        secondaryCategoryCounts={aggregates?.overall_secondary_category_counts}
+                      />
                     </div>
                     <div className="panel">
                       <h2>Sentiment Trend</h2>
@@ -351,7 +376,7 @@ export default function App() {
 
                   <section className="panel">
                     <h2>Feedback</h2>
-                    <FeedbackTable categories={categories} dateFrom={dashboardRange.date_from} dateTo={dashboardRange.date_to} />
+                    <FeedbackTable categories={categories} dateFrom={dashboardRange.date_from} dateTo={dashboardRange.date_to} refreshKey={refreshKey} />
                   </section>
                 </>
               )}

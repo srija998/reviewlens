@@ -10,6 +10,7 @@ from pydantic import ValidationError
 import db
 from models import ClassificationOutput
 from prompts import BATCH_JSON_SCHEMA, build_batch_request, build_retry_request
+from taxonomy import apply_precedence
 from vector_store import store_embedding
 
 load_dotenv()
@@ -34,7 +35,13 @@ def _call_llm(messages: list[dict], schema_name: str, schema: dict) -> dict:
         messages=messages,
         response_format={"type": "json_schema", "json_schema": {"name": schema_name, "schema": schema, "strict": True}},
     )
-    return json.loads(response.choices[0].message.content)
+    content = response.choices[0].message.content
+    if content is None:
+        # A refusal or a truncated response leaves content unset. Raising the same error the
+        # callers already handle sends the batch down the retry -> needs_review path instead of
+        # letting a TypeError escape and 500 the /feedback endpoint.
+        raise json.JSONDecodeError("model returned no content", "", 0)
+    return json.loads(content)
 
 
 def _validate(item: dict) -> ClassificationOutput:
@@ -50,9 +57,16 @@ def _validate(item: dict) -> ClassificationOutput:
 
 
 def _to_storage_dict(item: dict, validated: ClassificationOutput) -> dict:
+    # The prompt already asks for precedence order, but re-apply it here so the rule is
+    # guaranteed rather than merely requested -- an LLM that mis-ranks a multi-topic review
+    # still lands in the same bucket as every other review raising that pair of topics.
+    primary, secondaries = apply_precedence(
+        validated.primary_category.value,
+        [c.value for c in validated.secondary_categories],
+    )
     return {
-        "primary_category": validated.primary_category.value,
-        "secondary_categories": [c.value for c in validated.secondary_categories],
+        "primary_category": primary,
+        "secondary_categories": secondaries,
         "sentiment": validated.sentiment.value,
         "sentiment_score": validated.sentiment_score,
         "urgency": validated.urgency.value,
