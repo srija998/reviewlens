@@ -26,7 +26,15 @@ export default function WeeklySummary({ summary, loading, error }) {
         </div>
         <div>
           <div className="weekly-summary__heading">Top pain point</div>
-          <p>{formatHighlights(summary.top_pain_point)} <span className="weekly-summary__metric">({formatHighlights(summary.pain_point_metric)})</span></p>
+          {/* The parens are conditional: with no negative reviews in the period the model has no
+              figure to quantify and returns an empty pain_point_metric, which would otherwise
+              render as a bare "()". */}
+          <p>
+            {formatHighlights(summary.top_pain_point)}
+            {summary.pain_point_metric?.trim() && (
+              <span className="weekly-summary__metric"> ({formatHighlights(summary.pain_point_metric)})</span>
+            )}
+          </p>
         </div>
         <div>
           <div className="weekly-summary__heading">Recommendation</div>

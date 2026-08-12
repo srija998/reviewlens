@@ -89,7 +89,10 @@ def secondary_category_counts(secondary_lists) -> dict[str, int]:
     return dict(sorted(counts.items(), key=lambda kv: -kv[1]))
 
 
-PERIOD_FREQ = {"day": "D", "week": "W-MON", "month": "M", "year": "Y"}
+# Pandas anchors weekly frequencies on the day the week ENDS, so "W-SUN" is the Monday-to-Sunday
+# week people expect -- not "W-MON", which runs Tuesday to Monday. This also matches PostgreSQL's
+# date_trunc('week', ...), which is Monday-based and is what the chatbot's SQL path uses.
+PERIOD_FREQ = {"day": "D", "week": "W-SUN", "month": "M", "year": "Y"}
 
 PERIOD_END_OFFSETS = {
     "day": pd.Timedelta(days=0),

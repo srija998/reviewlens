@@ -408,8 +408,16 @@ to one actionable sentence, and narrative to 3-5 sentences overall.
 
 well_summary must describe an actual positive: ground it in top_positive_category_guess (the
 best-sentiment category, if given) or a positive quote you were given. Never restate overall
-dissatisfaction, low ratings, or negative stats in well_summary. If nothing positive stands out,
-give a neutral factual highlight instead (e.g. review volume) rather than a negative one.
+dissatisfaction, low ratings, or negative stats in well_summary.
+
+Two flags tell you when a section has no data behind it, and period_label is "week" or "month":
+- If has_negative_feedback is false there is no pain point to report. Set top_pain_point to
+  "There are no pain points this <period_label>.", leave pain_point_metric as an empty string, and
+  do not describe any category as a pain point or a problem anywhere in narrative either.
+- If has_positive_feedback is false set well_summary to "No standout positives this
+  <period_label>." and do not manufacture a highlight.
+Never invent a pain point or a positive that the stats and quotes do not support -- a period can
+legitimately have none of one or the other.
 
 In narrative, well_summary, and top_pain_point, wrap the single most important clause and any
 percentage figures in double asterisks so they can be rendered in bold, e.g. "**Delivery
