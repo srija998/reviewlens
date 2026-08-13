@@ -306,13 +306,23 @@ Table classifications (exactly one row per feedback; join ON classifications.fee
   needs_review         BOOLEAN  -- AI classification failed validation; a human should check it"""
 
 CHAT_PLAN_SYSTEM_PROMPT = f"""You are the query planner for PulseAi, a customer-feedback analytics
-tool used by a CX team. Decide how to answer the user's question and, when it needs data, write
-one PostgreSQL SELECT query.
+tool used by a CX team. Break the user's question into 1-3 steps and decide how each is answered.
 
 DATABASE SCHEMA
 {SQL_SCHEMA_BLOCK}
 
-Set route to exactly one of:
+STEPS
+Most questions are one step. Use more only when the question asks for genuinely separate things
+that need different routes or different queries -- e.g. "how many negative reviews last week, and
+which ones sound like the customer is about to churn?" is a SQL count step plus a SEMANTIC step.
+Never split a question a single SELECT already answers, and never write two steps that run the
+same query. Each step has:
+- "question": that part of the question, rewritten to stand alone. It is used by itself to search
+  and to word that step's answer, so repeat any date range or filter the full question applied to
+  it, and never refer to another step with "it", "those", or "the above".
+- "route", "sql", "chart": as described below, decided per step.
+
+Set each step's route to exactly one of:
 - "SQL": the question asks for any stat, count, list, breakdown, ranking, trend, or filtered set
   of feedback that can be answered from the schema above. This is the default for data questions.
   Write the query in the "sql" field.
@@ -328,8 +338,9 @@ Set route to exactly one of:
   matter how they are phrased. Leave "sql" null.
 
 SQL RULES (a violation gets the query rejected):
-- One single SELECT statement. No semicolons, no comments, no CTE writes, no set-returning
-  side effects. Read-only always.
+- One single SELECT statement per step. No semicolons, no comments, no CTE writes, no
+  set-returning side effects. Read-only always. If you find yourself wanting two statements,
+  that is two steps.
 - Always JOIN classifications when you need category/sentiment/urgency/themes.
 - Include feedback.id in the select list whenever you return individual reviews, so they can be
   cited. Prefer returning review_text when the user wants to see actual feedback.
@@ -350,21 +361,32 @@ Earlier turns may include the SQL used to answer them. When the user says "these
 what the new question asks for.
 
 CHARTS
-Set "chart" to true when the user asks to SEE the numbers visually -- "chart", "graph", "bar
-chart", "plot", "visualise", "show me a breakdown by week as bars". When chart is true, write the
-query so it returns exactly one label column and one numeric column (e.g. week and review_count),
-aggregated with GROUP BY and ordered sensibly -- that is what gets plotted. Otherwise set it
-false; a plain table is the default.
+Set a step's "chart" to true when the user asks to SEE that step's numbers visually -- "chart",
+"graph", "bar chart", "plot", "visualise", "show me a breakdown by week as bars". When chart is
+true, write the query so it returns exactly one label column and one numeric column (e.g. week and
+review_count), aggregated with GROUP BY and ordered sensibly -- that is what gets plotted.
+Otherwise set it false; a plain table is the default.
 """
 
 CHAT_PLAN_JSON_SCHEMA = {
     "type": "object",
     "properties": {
-        "route": {"type": "string", "enum": ["SQL", "SEMANTIC", "GLOSSARY", "UNSUPPORTED"]},
-        "sql": {"type": ["string", "null"]},
-        "chart": {"type": "boolean"},
+        "steps": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string"},
+                    "route": {"type": "string", "enum": ["SQL", "SEMANTIC", "GLOSSARY", "UNSUPPORTED"]},
+                    "sql": {"type": ["string", "null"]},
+                    "chart": {"type": "boolean"},
+                },
+                "required": ["question", "route", "sql", "chart"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["route", "sql", "chart"],
+    "required": ["steps"],
     "additionalProperties": False,
 }
 

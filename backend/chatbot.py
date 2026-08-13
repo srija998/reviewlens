@@ -22,6 +22,7 @@ load_dotenv()
 
 MODEL_USED = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
 NARRATIVE_ROW_LIMIT = 30  # rows shown to the narrating model; the user still gets the full table
+MAX_STEPS = 3  # a question needing more than this is being over-split, not answered better
 
 _client = None
 
@@ -33,14 +34,21 @@ def get_client() -> OpenAI:
     return _client
 
 
-class Plan(BaseModel):
+class Step(BaseModel):
+    """One part of the question, and how to answer it."""
+
+    question: str
     route: str
     sql: Optional[str] = None
     chart: bool = False
 
 
+class Plan(BaseModel):
+    steps: list[Step]
+
+
 def plan_question(question: str, history: list) -> Plan:
-    """One LLM call that both routes the question and, for data questions, writes the SQL."""
+    """One LLM call that splits the question into steps, routes each, and writes any SQL."""
     system_prompt = CHAT_PLAN_SYSTEM_PROMPT.replace("{today}", date.today().isoformat())
     messages = [{"role": "system", "content": system_prompt}, *history, {"role": "user", "content": question}]
     try:
@@ -49,9 +57,12 @@ def plan_question(question: str, history: list) -> Plan:
             messages=messages,
             response_format={"type": "json_schema", "json_schema": {"name": "chat_plan", "schema": CHAT_PLAN_JSON_SCHEMA, "strict": True}},
         )
-        return Plan(**json.loads(response.choices[0].message.content))
+        plan = Plan(**json.loads(response.choices[0].message.content))
     except (ValidationError, json.JSONDecodeError, KeyError):
-        return Plan(route="SEMANTIC", sql=None)
+        plan = Plan(steps=[])
+    if not plan.steps:
+        return Plan(steps=[Step(question=question, route="SEMANTIC")])
+    return Plan(steps=plan.steps[:MAX_STEPS])
 
 
 def _history_messages(history: list) -> list[dict]:
@@ -154,17 +165,37 @@ def answer_glossary(question: str) -> dict:
     return {"route": "GLOSSARY", "answer": response.choices[0].message.content}
 
 
-def ask(question: str, history: Optional[list] = None) -> dict:
-    history = _history_messages((history or [])[-8:])
-    plan = plan_question(question, history)
-
-    if plan.route == "UNSUPPORTED":
+def answer_step(step: Step) -> dict:
+    """Answer one step on its own. step.question stands alone, so it is what gets searched/narrated."""
+    if step.route == "UNSUPPORTED":
         return {
             "route": "UNSUPPORTED",
             "answer": "I can only read and analyse existing feedback -- I can't add, edit, or delete data.",
         }
-    if plan.route == "GLOSSARY":
-        return answer_glossary(question)
-    if plan.route == "SQL" and plan.sql:
-        return answer_sql(question, plan.sql, chart_requested=plan.chart)
-    return answer_semantic(question)
+    if step.route == "GLOSSARY":
+        return answer_glossary(step.question)
+    if step.route == "SQL" and step.sql:
+        return answer_sql(step.question, step.sql, chart_requested=step.chart)
+    return answer_semantic(step.question)
+
+
+def _merge(results: list[dict]) -> dict:
+    """Fold multi-step results into one response. The UI shows one table and one chart, so the
+    first step that produced a table owns those slots; every step contributes its prose."""
+    merged = {
+        "route": "MIXED",
+        "answer": "\n\n".join(r["answer"] for r in results if r.get("answer")),
+        "sources": [s for r in results for s in r.get("sources", [])],
+    }
+    for result in results:
+        if result.get("table"):
+            merged.update(table=result["table"], sql=result.get("sql"), chart=result.get("chart"))
+            break
+    return merged
+
+
+def ask(question: str, history: Optional[list] = None) -> dict:
+    history = _history_messages((history or [])[-8:])
+    plan = plan_question(question, history)
+    results = [answer_step(step) for step in plan.steps]
+    return results[0] if len(results) == 1 else _merge(results)
