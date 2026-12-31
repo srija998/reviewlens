@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://localhost:5432/pulseai")
+DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://localhost:5432/reviewlens")
 EMBEDDING_DIM = 384
 
 SCHEMA_SQL = """
@@ -286,4 +286,4 @@ def fetch_weekly_summary(conn, period_start, period_type: str):
 
 if __name__ == "__main__":
     init_db()
-    print("PulseAi schema ready.")
+    print("ReviewLens schema ready.")

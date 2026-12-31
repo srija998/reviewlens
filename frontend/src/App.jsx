@@ -251,7 +251,7 @@ export default function App() {
       <div className="app">
         <header className="app__header">
           <div className="app__header-row">
-            <h1>PulseAi</h1>
+            <h1>ReviewLens</h1>
             <button className="home-button" onClick={() => setRole(null)}>
               ← Home
             </button>
@@ -270,7 +270,7 @@ export default function App() {
     <div className="app">
       <header className="app__header">
         <div className="app__header-row">
-          <h1>PulseAi</h1>
+          <h1>ReviewLens</h1>
           <button className="home-button" onClick={() => setRole(null)}>
             ← Home
           </button>
@@ -407,7 +407,7 @@ export default function App() {
 
           {cxPage === "ask" && (
             <section className="panel">
-              <h2>Ask PulseAi</h2>
+              <h2>Ask ReviewLens</h2>
               <ChatWidget />
             </section>
           )}

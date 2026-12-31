@@ -12,7 +12,7 @@ from models import ChatRequest, ChatResponse, ClassificationOut, FeedbackIn, Fee
 from pipeline import classify_batch, process_review
 from summary import generate_period_summary
 
-app = FastAPI(title="PulseAi API")
+app = FastAPI(title="ReviewLens API")
 
 app.add_middleware(
     CORSMiddleware,
