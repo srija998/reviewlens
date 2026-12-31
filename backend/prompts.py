@@ -305,7 +305,7 @@ Table classifications (exactly one row per feedback; join ON classifications.fee
   rationale            TEXT
   needs_review         BOOLEAN  -- AI classification failed validation; a human should check it"""
 
-CHAT_PLAN_SYSTEM_PROMPT = f"""You are the query planner for PulseAi, a customer-feedback analytics
+CHAT_PLAN_SYSTEM_PROMPT = f"""You are the query planner for ReviewLens, a customer-feedback analytics
 tool used by a CX team. Break the user's question into 1-3 steps and decide how each is answered.
 
 DATABASE SCHEMA

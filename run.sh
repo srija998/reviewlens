@@ -14,7 +14,7 @@ FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 
 # DATABASE_URL comes from .env; fall back to the same default the app uses.
 DATABASE_URL="$(grep -E '^DATABASE_URL=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)"
-DATABASE_URL="${DATABASE_URL:-postgresql://localhost:5432/pulseai}"
+DATABASE_URL="${DATABASE_URL:-postgresql://localhost:5432/reviewlens}"
 DB_NAME="${DATABASE_URL##*/}"
 DB_NAME="${DB_NAME%%\?*}"
 
@@ -32,7 +32,7 @@ for port_var in BACKEND_PORT FRONTEND_PORT; do
   if port_busy "$port"; then
     owner="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fc 2>/dev/null | sed -n 's/^c//p' | head -1)"
     die "Port $port ($port_var) is already in use by '${owner:-unknown}'.
-      PulseAi is probably already running. Stop it first, or pick another port:
+      ReviewLens is probably already running. Stop it first, or pick another port:
         $port_var=$((port + 1)) ./run.sh"
   fi
 done
@@ -110,7 +110,7 @@ log "Starting frontend on http://localhost:$FRONTEND_PORT ..."
 PIDS+=($!)
 
 printf '\n'
-log "PulseAi is running:"
+log "ReviewLens is running:"
 printf '      frontend  http://localhost:%s\n' "$FRONTEND_PORT"
 printf '      backend   http://localhost:%s/docs\n' "$BACKEND_PORT"
 printf '      Press Ctrl-C to stop.\n\n'

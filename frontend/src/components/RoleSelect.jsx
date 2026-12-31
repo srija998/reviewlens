@@ -3,7 +3,7 @@
 export default function RoleSelect({ onSelectRole }) {
   return (
     <div className="role-select">
-      <h1>PulseAi</h1>
+      <h1>ReviewLens</h1>
       <p>How would you like to continue?</p>
       <div className="role-select__buttons">
         <button onClick={() => onSelectRole("customer")}>Continue as Customer</button>

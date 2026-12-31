@@ -1,4 +1,4 @@
-# PulseAi
+# ReviewLens
 
 **AI-powered customer feedback intelligence for CX teams.**
 
@@ -12,7 +12,7 @@ Turns unstructured app reviews into categorised, sentiment-scored, theme-cluster
 
 ## Project Overview
 
-PulseAi is a full-stack feedback analytics platform built on a dataset of **150 real Swiggy app reviews**. Each review passes through an LLM pipeline that assigns a category, sentiment, urgency, and recurring themes, stores a vector embedding beside it, and exposes the result through an analytics dashboard.
+ReviewLens is a full-stack feedback analytics platform built on a dataset of **150 real Swiggy app reviews**. Each review passes through an LLM pipeline that assigns a category, sentiment, urgency, and recurring themes, stores a vector embedding beside it, and exposes the result through an analytics dashboard.
 
 The app has two faces: a **Customer view** for submitting a review (classified in real time), and a **CX Team view** with drill-down analytics, AI-written weekly reports, and a natural-language assistant that writes and runs its own read-only SQL.
 
@@ -90,7 +90,7 @@ The frontend holds no business logic — it calls REST endpoints and renders. Th
 ## Project Structure
 
 ```
-PulseAi/
+reviewlens/
 ├── backend/
 │   ├── main.py          # FastAPI app: 7 routes, CORS, response mapping
 │   ├── models.py        # Pydantic schemas; taxonomy.py — the fixed 10 categories
@@ -242,11 +242,11 @@ The app opens on a **role gate** — *Continue as Customer* or *Continue as CX T
 **Prerequisites:** Python 3.9+ · Node 20+ · PostgreSQL 14+ with `pgvector` available · an OpenAI API key
 
 ```bash
-git clone <repository-url> && cd PulseAi
+git clone <repository-url> && cd reviewlens
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements.txt
 cd frontend && npm install && cd ..
-createdb pulseai          # pgvector is enabled by the schema script
+createdb reviewlens          # pgvector is enabled by the schema script
 cp .env.example .env      # then add your OPENAI_API_KEY
 ```
 
@@ -254,13 +254,13 @@ cp .env.example .env      # then add your OPENAI_API_KEY
 
 ## Environment Variables
 
-Create a `.env` file in the `PulseAi/` directory:
+Create a `.env` file in the `reviewlens/` directory:
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `OPENAI_API_KEY` | **Yes** | — | Classification, summaries, and Ask AI |
 | `OPENAI_MODEL` | No | `gpt-4o-mini` | Any model supporting strict JSON-schema output |
-| `DATABASE_URL` | No | `postgresql://localhost:5432/pulseai` | PostgreSQL connection string |
+| `DATABASE_URL` | No | `postgresql://localhost:5432/reviewlens` | PostgreSQL connection string |
 | `EMBEDDING_MODEL` | No | `all-MiniLM-L6-v2` | Must stay 384-dimensional to match the schema |
 
 The frontend optionally reads `VITE_API_URL` (default `http://localhost:8001`).
